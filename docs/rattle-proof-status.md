@@ -23,8 +23,12 @@ admitted, 0 rejected, 0 holes.
 | **one-row reference error** | `proof/math/src/Tree.antt` | `row_bound37`: `\|eval t − exact t\| ≤ γ₃₇·mag t + 10^-19`, `γ₃₇ = 37u·inv(1−37u)`, for any reduction tree of `depth t ≤ 37` (covers `d ≤ 1024`) |
 | fp64 accumulator, one step | `proof/math/src/Norm.antt` | `step_close`: `\|accStep acc a − (acc + a²)\| ≤ u64(2+u64)(acc + a²) + (2+u64)·e0₆₄` |
 | fp64 accumulator, whole fold | `proof/math/src/Norm.antt` | `fold_close`: `\|normAcc acc xs − (acc + sqsum xs)\| ≤ 4k·u64·T + 4k·e0₆₄·(1+u64)^k` for `k = length xs`, `k·u64 ≤ 1/8`, `acc + sqsum xs ≤ T` |
+| accumulator bounds | `proof/math/src/Norm.antt` | `acc_crude`/`acc_low`: `normAcc 0 xs` within `3·sqsum + 2·C64` and above `sqsum·(1 − 2^-38) − 2^-1000` (for the domain `VecOk`, `d ≤ 1024`) |
+| root bound | `proof/math/src/Norm.antt` | `root_sq_ge`: `x − 2^-2240 ≤ root x·root x` for `0 ≤ x ≤ 2^52` |
+| rounded sqrt | `proof/math/src/Norm.antt` | `sqrt_dom`: `x·(1 − 2^-52) − 2^-1040 ≤ (fl64(root_to_round x))²` for `2^-299 ≤ x ≤ 2^52` |
+| **stored norm dominates** | `proof/math/src/Norm.antt` | `norm_dominates`: `sqsum xs ≤ normVal xs·normVal xs` for any `VecOk` list of length ≤ 1024 — the fp64 squares → sequential sum → correctly rounded sqrt → ×slack chain, all rounding included |
 
-`antt check src`: 99 declarations admitted in `Tree.antt`, 22 in `Norm.antt`, 0 rejected, 0 holes.
+`antt check src`: 99 declarations admitted in `Tree.antt`, 59 in `Norm.antt`, 0 rejected, 0 holes.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -64,8 +68,7 @@ arithmetic still to be formalized.
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
   2. ~~`(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37~~ — done (`closed37`, `row_bound37`);
   3. ~~fp64 accumulator error of the norm fold~~ — done (`fold_close` in `Norm.antt`);
-  4. fp64 norm computation dominates the true norms: the sqrt rounding and the
-     slack multiply on top of `fold_close` (`slack = 1+1e-10` vs γ_1024(binary64) ≈ 1.1e-13);
+  4. ~~fp64 norm computation dominates the true norms~~ — done (`norm_dominates`: accumulator bounds `acc_low`/`acc_crude`, root bound `root_sq_ge`, rounded sqrt `sqrt_dom`, slack multiply);
   5. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
      and centre rounding ≤ 1e-12·|centre|;
   6. composition: `|eval t − centre| ≤ radius`.
