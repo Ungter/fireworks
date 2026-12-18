@@ -150,7 +150,7 @@ export default function Overview() {
           Single CPU thread, batch 1, 16 prompts per model, against our packed dense scorer; loop gain is the
           full-loop throughput improvement (prompt processing included, loading and proxy construction
           excluded). Small-sample measurements, not projected Rattle performance. See{' '}
-          <a href="../../docs/certified-greedy-report.md">docs/certified-greedy-report.md</a> in the repo.
+          <a href="/docs/certified-greedy-report.md">docs/certified-greedy-report.md</a> in the repo.
         </p>
         <div className="legend">
           <span>

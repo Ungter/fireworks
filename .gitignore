@@ -3,6 +3,7 @@ dist/
 build/
 cache/
 web/public/artifacts/
+web/public/docs/
 __pycache__/
 *.pyc
 *.log
