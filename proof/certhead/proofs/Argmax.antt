@@ -1,0 +1,99 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The answers to the goal of `dense_argmax`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Argmax ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.certhead.crate.needs use dense_argmax-loop-index-preserved-goal
+from RattleIntegers.Integer use pos, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- transitivity and weakening for ≤ℤ
+leℤ_trans : (a b c : ℤ) → a ≤ℤ b → b ≤ℤ c → a ≤ℤ c
+leℤ_trans a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
+
+leℤ_refl : (a : ℤ) → a ≤ℤ a
+leℤ_refl a = record { by_parts = omega }
+
+leℤ_of_lt : (a b : ℤ) → a <ℤ b → a ≤ℤ b
+leℤ_of_lt a b h = record { by_parts = omega (h.by_parts) }
+
+ltℤ_trans_lt : (a b c : ℤ) → a <ℤ b → b <ℤ c → a <ℤ c
+ltℤ_trans_lt a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
+
+ltℤ_of_le_lt : (a b c : ℤ) → a ≤ℤ b → b <ℤ c → a <ℤ c
+ltℤ_of_le_lt a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
+
+pub dense_argmax-loop-index-preserved {𝓁} : dense_argmax-loop-index-preserved-goal {𝓁}
+dense_argmax-loop-index-preserved known =
+    let inv = known.loop-index.invariant in
+    let i = known.loop-index.index in
+    let b = known.loop-index.best in
+    let z = known.args.z.now in
+    let zi = known.element-z-2.value in
+    let hlt : i < length z = subst (λ n. i < n) known.len.ensures.value known.loop-index-test.is in
+    let zi_eq : zi ≡ get_or z i (pos 0) = cc (known.element-z-2.is, get_elem?-eq-get_or z (pos 0) hlt) in
+    let c1 : known.index.result ≤ length z = omega (known.index.is, inv.0, hlt) in
+    elim known.if-zi-best_score.branch [
+    | inl way ↦
+        let be : known.if-zi-best_score.best ≡ i = way.best-is in
+        let se : known.if-zi-best_score.best_score ≡ zi = way.best_score-is in
+        let lt : known.loop-index.best_score <ℤ zi = way.if-zi-best_score.is in
+        let c2 : known.if-zi-best_score.best < known.index.result = omega (be, known.index.is) in
+        let c3 : known.if-zi-best_score.best_score ≡ get_or z known.if-zi-best_score.best (pos 0) =
+            se ∙ zi_eq ∙ ap (λ n. get_or z n (pos 0)) (sym be) in
+        let bs_eq : known.if-zi-best_score.best_score ≡ zi = se in
+        let c4 : (j : ℕ) → j < known.index.result → get_or z j (pos 0) ≤ℤ get_or z known.if-zi-best_score.best (pos 0) =
+            λ j hj.
+                let cases : j < i ⊎ j ≡ i = omega (hj, known.index.is) in
+                subst⁻¹ (λ w. get_or z j (pos 0) ≤ℤ w) (sym c3)
+                    (elim cases [
+                    | inl jlt ↦ leℤ_trans (get_or z j (pos 0)) (get_or z b (pos 0)) known.if-zi-best_score.best_score
+                        (inv.3 j jlt)
+                        (subst⁻¹ (λ w. get_or z b (pos 0) ≤ℤ w) se
+                            (leℤ_of_lt (get_or z b (pos 0)) zi (subst⁻¹ (λ w. w <ℤ zi) (sym inv.2) lt)))
+                    | inr jeq ↦ subst (λ w. get_or z w (pos 0) ≤ℤ known.if-zi-best_score.best_score)
+                        (sym jeq)
+                        (subst (λ w. w ≤ℤ known.if-zi-best_score.best_score) zi_eq
+                            (subst (λ w. zi ≤ℤ w) (sym se) (leℤ_refl zi))) ]) in
+        let c5 : (j : ℕ) → j < known.if-zi-best_score.best → get_or z j (pos 0) <ℤ get_or z known.if-zi-best_score.best (pos 0) =
+            λ j hj.
+                let cases : j < b ⊎ j < i = omega (hj, be) in
+                subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) (sym c3)
+                    (elim cases [
+                    | inl jltb ↦ subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) se
+                        (ltℤ_trans_lt (get_or z j (pos 0)) (get_or z b (pos 0)) zi
+                            (inv.4 j jltb) (subst⁻¹ (λ w. w <ℤ zi) (sym inv.2) lt))
+                    | inr jlti ↦ subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) se
+                        (ltℤ_of_le_lt (get_or z j (pos 0)) (get_or z b (pos 0)) zi
+                            (inv.3 j jlti) (subst⁻¹ (λ w. w <ℤ zi) (sym inv.2) lt)) ]) in
+        (c1, c2, c3, c4, c5)
+    | inr way ↦
+        let be : known.if-zi-best_score.best ≡ b = way.best-is in
+        let se : known.if-zi-best_score.best_score ≡ known.loop-index.best_score = way.best_score-is in
+        let le : zi ≤ℤ known.loop-index.best_score = way.if-zi-best_score.is in
+        let c2 : known.if-zi-best_score.best < known.index.result = omega (be, inv.1, known.index.is) in
+        let c3 : known.if-zi-best_score.best_score ≡ get_or z known.if-zi-best_score.best (pos 0) =
+            se ∙ inv.2 ∙ ap (λ n. get_or z n (pos 0)) (sym be) in
+        let c4 : (j : ℕ) → j < known.index.result → get_or z j (pos 0) ≤ℤ get_or z known.if-zi-best_score.best (pos 0) =
+            λ j hj.
+                let cases : j < i ⊎ j ≡ i = omega (hj, known.index.is) in
+                subst⁻¹ (λ w. get_or z j (pos 0) ≤ℤ w) (sym c3)
+                    (subst⁻¹ (λ w. get_or z j (pos 0) ≤ℤ w) se
+                        (elim cases [
+                        | inl jlt ↦ subst (λ w. get_or z j (pos 0) ≤ℤ w) (sym inv.2) (inv.3 j jlt)
+                        | inr jeq ↦ subst (λ w. get_or z w (pos 0) ≤ℤ known.loop-index.best_score) (sym jeq)
+                            (subst (λ w. w ≤ℤ known.loop-index.best_score) zi_eq le) ])) in
+        let c5 : (j : ℕ) → j < known.if-zi-best_score.best → get_or z j (pos 0) <ℤ get_or z known.if-zi-best_score.best (pos 0) =
+            λ j hj.
+                subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) (sym c3)
+                    (subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) se
+                        (subst (λ w. get_or z j (pos 0) <ℤ w) (sym inv.2)
+                            (inv.4 j (subst (λ w. j < w) be hj)))) in
+        (c1, c2, c3, c4, c5) ]
