@@ -19,6 +19,7 @@ from RattleIeee.Float use Format, binary64
 from RattleFloats.Value use fl, root, root_to_round, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleFloats.Ordered use root_slack
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from native.List use length
@@ -473,3 +474,31 @@ acc_low xs hlen ok =
         mul_mono ℚ_algebra (1 // (2 ^ 39)) (1 // (2 ^ 38)) (sqsum xs) S_nn num2 in
     lin (f' & neg-≤-abs ℚ_algebra (normAcc 𝟘 xs - sqsum xs) & (ku16nn ✕ S_nn) & (ku8nn ✕ cnn) & cu & num & p1)
         (reify atom) unfold follows in tt
+
+-- ---- square root and slack
+
+-- the rational root's square is within 2^-2240 of x
+root_sq_ge : (x : ℚ) → 𝟘 ≤ x → x ≤ nat (2 ^ 52) → x - 1 // (2 ^ 2240) ≤ root x * root x
+root_sq_ge x hx hx52 =
+    let sq = root_squares x hx in
+    let r2 : root x * root x ≤ x = sq.0 in
+    let up : x ≤ (root x + root_slack) * (root x + root_slack) = sq.1 in
+    let rn : 𝟘 ≤ root x = root_nonneg x in
+    let r26 : root x * root x ≤ nat (2 ^ 26) * nat (2 ^ 26) =
+        ≤_trans (root x * root x) x (nat (2 ^ 26) * nat (2 ^ 26)) r2
+            (≤_trans x (nat (2 ^ 52)) (nat (2 ^ 26) * nat (2 ^ 26)) hx52
+                (lin (≤_refl ℚ_algebra (nat (2 ^ 52))) (reify atom) unfold follows in tt)) in
+    let root_le : root x ≤ nat (2 ^ 26) =
+        ≤_of_squares ℚ_algebra (root x) (nat (2 ^ 26)) (//_nonneg (2 ^ 26) 1) r26 in
+    let gaproot : 𝟘 ≤ nat (2 ^ 26) - root x = lin (root_le) (reify atom) unfold follows in tt in
+    let rsn : 𝟘 ≤ nat 2 * root_slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let expand : (root x + root_slack) * (root x + root_slack)
+            ≡ root x * root x + nat 2 * root x * root_slack + root_slack * root_slack =
+        ring (reify atom) (unfold alike in tt) in
+    let up' : x ≤ root x * root x + nat 2 * root x * root_slack + root_slack * root_slack =
+        subst (λ z. x ≤ z) expand up in
+    let rs2 : root_slack * root_slack ≤ 1 // (2 ^ 2240) =
+        lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let small : nat 2 * root x * root_slack + root_slack * root_slack ≤ 1 // (2 ^ 2240) =
+        lin ((gaproot ✕ rsn) & rs2 & rn) (reify atom) unfold follows in tt in
+    lin (up' & small) (reify atom) unfold follows in tt
