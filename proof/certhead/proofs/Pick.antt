@@ -1,0 +1,89 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The answers to the goals of `certified_pick`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Pick ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.certhead.crate.needs use
+    certified_pick-count-preserved-goal, certified_pick-overflow_add-count-2-goal,
+    certified_pick-overflow_add-count-goal, certified_pick-scan-init-goal,
+    certified_pick-scan-preserved-goal
+from Rattle.certhead.crate.proofs.Argmax use leℤ_refl, leℤ_trans, leℤ_of_lt, ltℤ_trans_lt, ltℤ_of_le_lt
+from Rattle.certhead.specs use Argmax, InPick, PickInv, Survivor, Survivors
+from RattleIntegers.Integer use
+    eqb_ℤ, leb_ℤ, negative, negative_part, pos, positive_part, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ---- helpers
+
+-- the survivor count never passes the index
+survivors_le : (upper : List ℤ) (score : ℤ) (seed : ℕ) (k : ℕ) → Survivors upper score seed k ≤ k
+survivors_le upper score seed zero = omega
+survivors_le upper score seed (suc k) =
+    elim (Survivor upper score seed k) [
+    | true ↦ grind (survivors_le upper score seed k)
+    | false ↦ grind (survivors_le upper score seed k) ]
+
+-- the ℤ comparison as a Bool
+lebℤ_true : (a b : ℤ) → a ≤ℤ b → leb_ℤ a b ≡ true
+lebℤ_true a b h =
+    (leb-eq-true_iff (positive_part a + negative_part b) (positive_part b + negative_part a)).1 h.by_parts
+
+lebℤ_false : (a b : ℤ) → b <ℤ a → leb_ℤ a b ≡ false
+lebℤ_false a b h =
+    (leb-eq-false_iff (positive_part a + negative_part b) (positive_part b + negative_part a)).1 h.by_parts
+
+-- the survivor predicate when the row is not the seed and its bound reaches the score
+survivor_true : (upper : List ℤ) (score : ℤ) (seed i : ℕ) → ¬ (i ≡ seed)
+    → score ≤ℤ get_or upper i (pos 0) → Survivor upper score seed i ≡ true
+survivor_true upper score seed i hne hle =
+    let e1 : eqb i seed ≡ false = (eqb-eq-false_iff i seed).1 hne in
+    let e2 : leb_ℤ score (get_or upper i (pos 0)) ≡ true = lebℤ_true score (get_or upper i (pos 0)) hle in
+    ap (λ b. cond b false (leb_ℤ score (get_or upper i (pos 0)))) e1 ∙ e2
+
+-- ---- overflow of the survivor count
+
+pub certified_pick-overflow_add-count {𝓁} : certified_pick-overflow_add-count-goal {𝓁}
+certified_pick-overflow_add-count known =
+    omega (survivors_le known.args.upper.now known.element-z.value known.args.seed known.count.index,
+        known.count.invariant.1, known.count-test.is, known.len.ensures.value, known.ranges.z-length)
+
+pub certified_pick-overflow_add-count-2 {𝓁} : certified_pick-overflow_add-count-2-goal {𝓁}
+certified_pick-overflow_add-count-2 known =
+    omega (survivors_le known.args.upper.now known.element-z.value known.args.seed known.count.index,
+        known.count.invariant.1, known.count-test.is, known.len.ensures.value, known.ranges.z-length)
+
+-- ---- the scan starts at the seed
+
+pub certified_pick-scan-init {𝓁} : certified_pick-scan-init-goal {𝓁}
+certified_pick-scan-init known =
+    let z = known.args.z.now in
+    let upper = known.args.upper.now in
+    let seed = known.args.seed in
+    let score = known.element-z.value in
+    let hlt : seed < length z = known.requires.unnamed-3 in
+    let se_eq : score ≡ get_or z seed (pos 0) = cc (known.element-z.is, get_elem?-eq-get_or z (pos 0) hlt) in
+    let b1 : 0 ≤ length z = omega (known.requires.unnamed-2) in
+    let inpick0 : InPick upper score seed 0 seed = inl refl in
+    let pick : PickInv z upper seed score 0 seed =
+        ( inpick0
+        , ( λ j hinj.
+              elim hinj [
+              | inl jeq ↦ subst⁻¹ (λ w. get_or z w (pos 0) ≤ℤ get_or z seed (pos 0)) jeq
+                  (leℤ_refl (get_or z seed (pos 0)))
+              | inr jrest ↦ absurd (omega (jrest.0)) ] )
+        , ( λ j hinj hj.
+              elim hinj [
+              | inl jeq ↦ absurd (omega (jeq, hj))
+              | inr jrest ↦ absurd (omega (jrest.0)) ] ) ) in
+    (b1, pick, se_eq)
+

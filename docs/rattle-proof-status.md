@@ -21,19 +21,25 @@ admitted, 0 rejected, 0 holes.
 
 83 declarations admitted, 0 rejected, 0 holes.
 
-## In progress
+## Rattle crate `proof/certhead/` — built with the bootstrapped compiler
 
-- **Toolchain**: the Rattle compiler is being bootstrapped from source in WSL
-  (`~/rattle`, `./bootstrap.sh`; stages 0–5, hours). Until `build/rattle` exists,
-  the Rattle-level proofs cannot run.
-- **Rattle crate `proof/certhead/`** (sources written, not yet checked):
-  - `proxy_dot`: exact INT8×INT16→INT32 accumulation; contract proves no overflow
-    for `d ≤ 1024` and codes clamped to ±127 / ±16383 (max partial sum
-    2,130,576,384 < 2^31) and `result ≡ dot_sum` in ℤ;
-  - `dense_argmax` / `certified_pick`: the certified selection rule (seed rescore,
-    tie-preserving survivor filter `upper ≥ score`, lowest-ID tie-break, v/8 dense
-    fallback); contract `ensures Argmax z result`;
-  - loop invariants in `proofs/Invariants.antt`.
+The Rattle compiler was bootstrapped from source (stages 0–5, stages 4/5
+byte-identical, `build/rattle`). The crate is checked with
+`bazel run //examples/certhead:certhead.dev -- --only <fn>`; a full
+`bazel build //examples/certhead:certhead` gives the verdict once every goal is
+answered.
+
+| function | goal | status |
+|---|---|---|
+| `proxy_dot` | `loop-index-preserved`, `returns` | **proven** (dev trial passes) — no i32 overflow for `d ≤ 1024` with codes ±127/±16383, `result ≡ dot_sum` |
+| `dense_argmax` | `loop-index-preserved` | **proven** — loop invariant: lowest-ID argmax over the prefix |
+| `certified_pick` | `overflow_add-count`, `overflow_add-count-2`, `scan-init` | **proven** |
+| `certified_pick` | `count-preserved`, `scan-preserved`, `returns` | open — the survivor-count induction, the scan invariant step (4-way branch), and `Argmax z scan.best` at loop exit |
+
+The overflow goals of `acc += a * b` inside `proxy_dot` (and the `count + 1`
+checks) are discharged by the automatic tactic from the loop invariant; the
+answers live in `proofs/Proxy.antt`, `proofs/Argmax.antt`, `proofs/Pick.antt`.
+
 - **Next math steps** (to finish the one-row bound):
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
   2. `(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37 (numeric);
@@ -42,20 +48,15 @@ admitted, 0 rejected, 0 holes.
   4. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
      and centre rounding ≤ 1e-12·|centre|;
   5. composition: `|eval t − centre| ≤ radius`.
-- **Rattle build** (once the bootstrap finishes):
-  `bazel build //examples/certhead:certhead` proves the crate and discharges
-  `IsCompiledFrom` for the resulting x86-64 Linux executable; tests replay the
-  contract fixtures (32 misleading candidates, all-zero input).
 
 ## How to resume
 
 ```sh
-wsl -d Ubuntu-24.04 -- bash -lc "tail -3 ~/rattle/bootstrap.log"          # progress
-wsl -d Ubuntu-24.04 -- bash -lc "ls ~/rattle/rattle/build/rattle"          # compiler ready?
 # math check:
 cp proof/math/src/*.antt ~/rattle/rattle/examples/certhead-math/src/
 wsl -d Ubuntu-24.04 -- bash -lc "cd ~/rattle/rattle/examples/certhead-math && ~/rattle/rattle/build/cargo/release/antt check src"
-# crate check (after bootstrap):
-cp -r proof/certhead ~/rattle/rattle/examples/certhead
+# crate dev loop / full build:
+cp -r proof/certhead/* ~/rattle/rattle/examples/certhead/
+wsl -d Ubuntu-24.04 -- bash -lc "cd ~/rattle/rattle && PATH=\$HOME/bin:\$PATH bazel run //examples/certhead:certhead.dev -- --only certified_pick"
 wsl -d Ubuntu-24.04 -- bash -lc "cd ~/rattle/rattle && PATH=\$HOME/bin:\$PATH bazel build //examples/certhead:certhead"
 ```

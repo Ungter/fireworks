@@ -15,19 +15,19 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- transitivity and weakening for ≤ℤ
-leℤ_trans : (a b c : ℤ) → a ≤ℤ b → b ≤ℤ c → a ≤ℤ c
+pub leℤ_trans : (a b c : ℤ) → a ≤ℤ b → b ≤ℤ c → a ≤ℤ c
 leℤ_trans a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
 
-leℤ_refl : (a : ℤ) → a ≤ℤ a
+pub leℤ_refl : (a : ℤ) → a ≤ℤ a
 leℤ_refl a = record { by_parts = omega }
 
-leℤ_of_lt : (a b : ℤ) → a <ℤ b → a ≤ℤ b
+pub leℤ_of_lt : (a b : ℤ) → a <ℤ b → a ≤ℤ b
 leℤ_of_lt a b h = record { by_parts = omega (h.by_parts) }
 
-ltℤ_trans_lt : (a b c : ℤ) → a <ℤ b → b <ℤ c → a <ℤ c
+pub ltℤ_trans_lt : (a b c : ℤ) → a <ℤ b → b <ℤ c → a <ℤ c
 ltℤ_trans_lt a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
 
-ltℤ_of_le_lt : (a b c : ℤ) → a ≤ℤ b → b <ℤ c → a <ℤ c
+pub ltℤ_of_le_lt : (a b c : ℤ) → a ≤ℤ b → b <ℤ c → a <ℤ c
 ltℤ_of_le_lt a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
 
 pub dense_argmax-loop-index-preserved {𝓁} : dense_argmax-loop-index-preserved-goal {𝓁}
