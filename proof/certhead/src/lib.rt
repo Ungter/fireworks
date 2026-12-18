@@ -97,3 +97,6 @@ pub fn certified_pick(z: &[i64], upper: &[i64], seed: usize) -> usize
     }
     best
 }
+
+#[cfg(test)]
+mod tests;

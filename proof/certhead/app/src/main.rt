@@ -1,0 +1,18 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! A verified driver around the proven kernel: runs the certified selection
+//! rule on a small fixed vocabulary and exits 0 when it returns the expected
+//! lowest-ID winner (a tie at 1 between rows 1 and 2, the seed is row 1).
+
+#![targets("x86_64-linux")]
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let z: [i64; 4] = [0, 1, 1, 0];
+    let upper: [i64; 4] = [0, 1, 1, 0];
+    let pick = certhead::certified_pick(&z, &upper, 1);
+    if pick == 1 { 0 } else { 1 }
+}

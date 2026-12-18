@@ -1,0 +1,22 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::certified_pick;
+
+/// A row with a loose upper bound is kept and rescored; a tie with the seed
+/// goes to the lowest token ID (the contract's tie rule).
+#[test]
+fn rescore_and_lowest_tie() {
+    let z: [i64; 4] = [50, 51, 51, 51];
+    let upper: [i64; 4] = [52, 51, 51, 51];
+    assert!(certified_pick(&z, &upper, 2) == 1);
+}
+
+/// All-zero input: every bound ties the score, more than v/8 rows survive,
+/// and the dense fallback returns the lowest ID.
+#[test]
+fn all_zero_falls_back() {
+    let z: [i64; 4] = [0, 0, 0, 0];
+    let upper: [i64; 4] = [0, 0, 0, 0];
+    assert!(certified_pick(&z, &upper, 2) == 0);
+}

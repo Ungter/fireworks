@@ -21,24 +21,39 @@ admitted, 0 rejected, 0 holes.
 
 83 declarations admitted, 0 rejected, 0 holes.
 
-## Rattle crate `proof/certhead/` — built with the bootstrapped compiler
+## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
 The Rattle compiler was bootstrapped from source (stages 0–5, stages 4/5
-byte-identical, `build/rattle`). The crate is checked with
-`bazel run //examples/certhead:certhead.dev -- --only <fn>`; a full
-`bazel build //examples/certhead:certhead` gives the verdict once every goal is
-answered.
+byte-identical, `build/rattle`). All goals are answered; the full build and the
+tests pass:
 
-| function | goal | status |
-|---|---|---|
-| `proxy_dot` | `loop-index-preserved`, `returns` | **proven** (dev trial passes) — no i32 overflow for `d ≤ 1024` with codes ±127/±16383, `result ≡ dot_sum` |
-| `dense_argmax` | `loop-index-preserved` | **proven** — loop invariant: lowest-ID argmax over the prefix |
-| `certified_pick` | `overflow_add-count`, `overflow_add-count-2`, `scan-init` | **proven** |
-| `certified_pick` | `count-preserved`, `scan-preserved`, `returns` | open — the survivor-count induction, the scan invariant step (4-way branch), and `Argmax z scan.best` at loop exit |
+```
+bazel build //examples/certhead:certhead            # exit 0: library proven
+bazel build //examples/certhead/app:certhead_app    # exit 0: verdict + verified binary
+bazel test  //examples/certhead:certhead_test       # PASSED (2 fixture tests)
+./bazel-bin/examples/certhead/app/certhead_app      # exit 0
+```
 
-The overflow goals of `acc += a * b` inside `proxy_dot` (and the `count + 1`
-checks) are discharged by the automatic tactic from the loop invariant; the
-answers live in `proofs/Proxy.antt`, `proofs/Argmax.antt`, `proofs/Pick.antt`.
+| function | proven contract |
+|---|---|
+| `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `returns` |
+| `dense_argmax` | `ensures Argmax z result`: lowest-ID argmax over the prefix (`loop-index-preserved`) |
+| `certified_pick` | `ensures Argmax z result` for the certified rule (seed rescore, tie-preserving `upper ≥ score` filter, lowest-ID tie-break, v/8 dense fallback): both `count + 1` overflow goals, `count-preserved` (survivor-count induction), `scan-init`, `scan-preserved` (5-case branch), `returns` |
+
+The overflow obligations of `acc += a * b` inside `proxy_dot` are discharged by
+the automatic tactic from the loop invariant; the answers live in
+`proofs/Proxy.antt`, `proofs/Argmax.antt`, `proofs/Pick.antt` (helpers:
+`dot_sum-snoc`, `absle_parts`/`absle_mul`, `leℤ_trans`/`ltℤ_trans_lt`, …).
+The binary `app/` is a `#[total]` driver that calls `certified_pick` on a
+concrete tie fixture and returns 0; its verdict is the backend's
+`IsCompiledFrom` theorem for the produced x86-64 Linux executable.
+
+### Scope of the claim
+
+This proves the **selection layer** (integer accumulation + certified pick over
+given scores and upper bounds). The one-row **bound** (that `upper_i` covers
+the reference FP32 score) is the AnTT math above plus the fp64 norm and radius
+arithmetic still to be formalized.
 
 - **Next math steps** (to finish the one-row bound):
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);

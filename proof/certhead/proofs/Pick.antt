@@ -9,14 +9,15 @@ mod Pick ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.certhead.crate.needs use
     certified_pick-count-preserved-goal, certified_pick-overflow_add-count-2-goal,
-    certified_pick-overflow_add-count-goal, certified_pick-scan-init-goal,
-    certified_pick-scan-preserved-goal
+    certified_pick-overflow_add-count-goal, certified_pick-returns-goal,
+    certified_pick-scan-init-goal, certified_pick-scan-preserved-goal
 from Rattle.certhead.crate.proofs.Argmax use leℤ_refl, leℤ_trans, leℤ_of_lt, ltℤ_trans_lt, ltℤ_of_le_lt
 from Rattle.certhead.specs use Argmax, InPick, PickInv, Survivor, Survivors
 from RattleIntegers.Integer use
     eqb_ℤ, leb_ℤ, negative, negative_part, pos, positive_part, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
 from RattleIntegers.Proofs.Integer use eq_of_parts, integers, parts_of_ne
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
+from native.Decide use ℕ_discrete
 from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -144,6 +145,12 @@ certified_pick-overflow_add-count-2 known =
         known.count.invariant.1, known.count-test.is, known.len.ensures.value, known.ranges.z-length)
 
 -- ---- the scan starts at the seed
+
+-- a Bool is true or false
+bool_split : (bb : Bool) → (bb ≡ true) ⊎ (bb ≡ false)
+bool_split bb = elim bb as (λ x. x ≡ true ⊎ x ≡ false) [
+    | true ↦ inl refl
+    | false ↦ inr refl ]
 
 -- order helpers on ℤ
 leℤ_of_eq : (a b : ℤ) → a ≡ b → a ≤ℤ b
@@ -431,5 +438,64 @@ certified_pick-scan-preserved known =
             , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
                 (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
             , c3 ) ] ]
+
+-- ---- at loop exit the scan has found the dense argmax
+
+pub certified_pick-returns {𝓁} : certified_pick-returns-goal {𝓁}
+certified_pick-returns known =
+    let inv = known.scan.invariant in
+    let i = known.scan.index in
+    let b = known.scan.best in
+    let z = known.args.z.now in
+    let upper = known.args.upper.now in
+    let seed = known.args.seed in
+    let score = known.element-z.value in
+    let hlen : i ≡ length z = omega (known.scan-test.is, known.len-3.ensures.value, inv.0) in
+    let zseed : score ≡ get_or z seed (pos 0) =
+        cc (known.element-z.is, get_elem?-eq-get_or z (pos 0) known.requires.unnamed-3) in
+    let seed_le_best : get_or z seed (pos 0) ≤ℤ get_or z b (pos 0) = inv.1.1 seed (inl refl) in
+    let b_in : InPick upper score seed i b = inv.1.0 in
+    let a1 : b < length z = elim b_in [
+        | inl be ↦ subst⁻¹ (λ n. n < length z) be known.requires.unnamed-3
+        | inr br ↦ omega (br.0, hlen) ] in
+    let outside : (j : ℕ) → j < length z → ¬ (j ≡ seed) → Survivor upper score seed j ≡ false
+            → get_or z j (pos 0) <ℤ get_or z b (pos 0) =
+        λ j hj hne sfalse.
+            let eqb_f : eqb j seed ≡ false = (eqb-eq-false_iff j seed).1 hne in
+            let e1 : Survivor upper score seed j ≡ cond false false (leb_ℤ score (get_or upper j (pos 0))) =
+                ap (λ bb. cond bb false (leb_ℤ score (get_or upper j (pos 0)))) eqb_f in
+            let leb_f : leb_ℤ score (get_or upper j (pos 0)) ≡ false = sym e1 ∙ sfalse in
+            let ult : get_or upper j (pos 0) <ℤ score =
+                record { by_parts =
+                    (leb-eq-false_iff
+                        (positive_part score + negative_part (get_or upper j (pos 0)))
+                        (positive_part (get_or upper j (pos 0)) + negative_part score)).0 leb_f } in
+            let zj_lt_score : get_or z j (pos 0) <ℤ score =
+                ltℤ_of_le_lt _ _ _ (known.requires.unnamed-4 j hj) ult in
+            let zj_lt_seed : get_or z j (pos 0) <ℤ get_or z seed (pos 0) =
+                subst⁻¹ (λ w. get_or z j (pos 0) <ℤ w) (sym zseed) zj_lt_score in
+            ltℤ_trans_le (get_or z j (pos 0)) (get_or z seed (pos 0)) (get_or z b (pos 0))
+                zj_lt_seed seed_le_best in
+    let a2 : (j : ℕ) → j < length z → get_or z j (pos 0) ≤ℤ get_or z b (pos 0) =
+        λ j hj.
+            elim (ℕ_discrete j seed) [
+            | yes jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ get_or z b (pos 0)) jeq seed_le_best
+            | no hne ↦
+                elim (bool_split (Survivor upper score seed j)) [
+                | inl strue ↦ inv.1.1 j (inr (omega (hj, hlen), strue))
+                | inr sfalse ↦ leℤ_of_lt _ _ (outside j hj hne sfalse) ] ] in
+    let a3 : (j : ℕ) → j < b → get_or z j (pos 0) <ℤ get_or z b (pos 0) =
+        λ j hjb.
+            elim (ℕ_discrete j seed) [
+            | yes jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ get_or z b (pos 0)) jeq
+                (inv.1.2 seed (inl refl) (subst (λ n. n < b) jeq hjb))
+            | no hne ↦
+                let jlt_i : j < i = elim b_in [
+                    | inl be ↦ omega (hjb, be, hlen, known.requires.unnamed-3)
+                    | inr br ↦ omega (hjb, br.0) ] in
+                elim (bool_split (Survivor upper score seed j)) [
+                | inl strue ↦ inv.1.2 j (inr (jlt_i, strue)) hjb
+                | inr sfalse ↦ outside j (omega (hjb, a1)) hne sfalse ] ] in
+    (a1, a2, a3)
 
 
