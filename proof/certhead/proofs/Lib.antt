@@ -6,7 +6,7 @@ pub mod Pick
 pub mod Proxy
 pub from Rattle.certhead.crate.proofs.Argmax use dense_argmax-loop-index-preserved
 pub from Rattle.certhead.crate.proofs.Pick use
-    certified_pick-overflow_add-count, certified_pick-overflow_add-count-2,
-    certified_pick-scan-init
+    certified_pick-count-preserved, certified_pick-overflow_add-count,
+    certified_pick-overflow_add-count-2, certified_pick-scan-init
 pub from Rattle.certhead.crate.proofs.Proxy use proxy_dot-loop-index-preserved, proxy_dot-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

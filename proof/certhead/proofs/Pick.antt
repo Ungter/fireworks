@@ -50,6 +50,87 @@ survivor_true upper score seed i hne hle =
     let e2 : leb_ℤ score (get_or upper i (pos 0)) ≡ true = lebℤ_true score (get_or upper i (pos 0)) hle in
     ap (λ b. cond b false (leb_ℤ score (get_or upper i (pos 0)))) e1 ∙ e2
 
+-- the survivor predicate is false when the row is the seed
+survivor_false_seed : (upper : List ℤ) (score : ℤ) (seed i : ℕ) → i ≡ seed
+    → Survivor upper score seed i ≡ false
+survivor_false_seed upper score seed i heq =
+    let e1 : eqb i seed ≡ true = (eqb-eq-true_iff i seed).1 heq in
+    ap (λ b. cond b false (leb_ℤ score (get_or upper i (pos 0)))) e1
+
+-- the survivor predicate is false when the row's bound is below the score
+survivor_false_low : (upper : List ℤ) (score : ℤ) (seed i : ℕ) → ¬ (i ≡ seed)
+    → get_or upper i (pos 0) <ℤ score → Survivor upper score seed i ≡ false
+survivor_false_low upper score seed i hne hlt =
+    let e1 : eqb i seed ≡ false = (eqb-eq-false_iff i seed).1 hne in
+    let e2 : leb_ℤ score (get_or upper i (pos 0)) ≡ false = lebℤ_false score (get_or upper i (pos 0)) hlt in
+    ap (λ b. cond b false (leb_ℤ score (get_or upper i (pos 0)))) e1 ∙ e2
+
+-- the survivor count after the last index
+survivors_suc : (upper : List ℤ) (score : ℤ) (seed : ℕ) (i : ℕ)
+    → Survivors upper score seed (suc i) ≡ Survivors upper score seed i + cond (Survivor upper score seed i) 1 0
+survivors_suc upper score seed i = refl
+
+-- ---- the count loop keeps its invariant
+
+pub certified_pick-count-preserved {𝓁} : certified_pick-count-preserved-goal {𝓁}
+certified_pick-count-preserved known =
+    let inv = known.count.invariant in
+    let i = known.count.index in
+    let z = known.args.z.now in
+    let upper = known.args.upper.now in
+    let seed = known.args.seed in
+    let score = known.element-z.value in
+    let c = known.count.count in
+    let hlt : i < length z = subst (λ n. i < n) known.len.ensures.value known.count-test.is in
+    let c1 : known.index.result ≤ length z = omega (known.index.is, inv.0, hlt) in
+    let hi : known.index.result ≡ suc i = known.index.is ∙ omega in
+    let sur_step : Survivors upper score seed known.index.result
+            ≡ Survivors upper score seed i + cond (Survivor upper score seed i) 1 0 =
+        subst⁻¹ (λ n. Survivors upper score seed n ≡ Survivors upper score seed i + cond (Survivor upper score seed i) 1 0)
+            hi (survivors_suc upper score seed i) in
+    let add0 : Survivors upper score seed i + 0 ≡ Survivors upper score seed i = omega in
+    let c2 : known.after-if-index-seed.count ≡ Survivors upper score seed known.index.result =
+        elim known.after-if-index-seed.branch [
+        | inl way ↦
+            let hne : ¬ (i ≡ seed) = way.if-index-seed.is in
+            let hltu : i < length upper = omega (hlt, known.requires.unnamed-1) in
+            let heq : way.element-upper.value ≡ get_or upper i (pos 0) =
+                cc (way.element-upper.is, get_elem?-eq-get_or upper (pos 0) hltu) in
+            let hge : score ≤ℤ get_or upper i (pos 0) =
+                subst (λ w. score ≤ℤ w) heq way.if-upper-score.is in
+            let strue : Survivor upper score seed i ≡ true = survivor_true upper score seed i hne hge in
+            let cond1 : cond (Survivor upper score seed i) 1 0 ≡ 1 = ap (λ b. cond b 1 0) strue in
+            way.count-is ∙ way.count-2.is
+                ∙ ap (λ w. w + 1) inv.1
+                ∙ ap (λ w. Survivors upper score seed i + w) (sym cond1)
+                ∙ sym sur_step
+        | inr way ↦
+            elim way.not-then-index-seed.branch [
+            | inl way2 ↦
+                let sfalse : Survivor upper score seed i ≡ false =
+                    survivor_false_seed upper score seed i way2.if-index-seed.is in
+                let cond0 : cond (Survivor upper score seed i) 1 0 ≡ 0 = ap (λ b. cond b 1 0) sfalse in
+                way.count-is
+                    ∙ inv.1
+                    ∙ sym add0
+                    ∙ ap (λ w. Survivors upper score seed i + w) (sym cond0)
+                    ∙ sym sur_step
+            | inr way2 ↦
+                let hltu : i < length upper = omega (hlt, known.requires.unnamed-1) in
+                let heq2 : way2.element-upper.value ≡ get_or upper i (pos 0) =
+                    cc (way2.element-upper.is, get_elem?-eq-get_or upper (pos 0) hltu) in
+                let hlow : get_or upper i (pos 0) <ℤ score =
+                    subst (λ w. w <ℤ score) heq2 way2.if-upper-score.is in
+                let sfalse : Survivor upper score seed i ≡ false =
+                    survivor_false_low upper score seed i way2.if-index-seed.is hlow in
+                let cond0 : cond (Survivor upper score seed i) 1 0 ≡ 0 = ap (λ b. cond b 1 0) sfalse in
+                way.count-is
+                    ∙ inv.1
+                    ∙ sym add0
+                    ∙ ap (λ w. Survivors upper score seed i + w) (sym cond0)
+                    ∙ sym sur_step ] ] in
+    (c1, c2)
+
 -- ---- overflow of the survivor count
 
 pub certified_pick-overflow_add-count {𝓁} : certified_pick-overflow_add-count-goal {𝓁}
