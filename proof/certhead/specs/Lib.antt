@@ -4,9 +4,12 @@
 -- The CertHead contract: the exact integer proxy dot and the certified selection rule.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
-from RattleIntegers.Integer use pos, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, pos, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from native.Bool use eqb
 from native.List use get_or, take, length
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- |n| ≤ b
@@ -27,10 +30,6 @@ Argmax z r =
   × ((i : ℕ) → i < r → get_or z i (pos 0) <ℤ get_or z r (pos 0))
 
 -- ---- The certified selection rule
-
-from std.Bool use Bool, cond, false, true
-from std.Logic use ◌⊎◌
-from RattleIntegers.Integer use eqb_ℤ, leb_ℤ
 
 -- Row i survives the filter: it is not the seed, and its upper bound reaches the score.
 abbrev pub Survivor : List ℤ → ℤ → ℕ → ℕ → Bool

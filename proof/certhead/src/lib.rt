@@ -8,9 +8,8 @@
 
 #![targets("x86_64-linux")]
 
-ghost {
-    from Rattle.certhead.specs use dot_sum, Argmax, AbsLe
-};
+ghost { from Rattle.certhead.specs use dot_sum, Argmax, AbsLe };
+ghost { from native.List use get_or };
 
 /// The exact INT8xINT16 -> INT32 accumulation of certhead.cpp's `proxy_dot`.
 ///

@@ -33,14 +33,14 @@ dense_argmax = record {
 
 abbrev pub certified_pick {𝓁} : certified_pick-given {𝓁, _}
 certified_pick = record {
-  loop-count = λ now.
+  count = λ now.
       (now.index ≤ length now.z.now)
     × (now.count ≡ Survivors now.upper.now (get_or now.z.now now.args.seed (pos 0)) now.args.seed now.index);
-  loop-count-measure = λ now. length now.z - now.index;
-  loop-scan = λ now.
+  count-measure = λ now. length now.z - now.index;
+  scan = λ now.
       (now.index ≤ length now.z.now)
     × PickInv now.z.now now.upper.now now.args.seed (get_or now.z.now now.args.seed (pos 0)) now.index now.best
     × (now.best_score ≡ get_or now.z.now now.best (pos 0));
-  loop-scan-measure = λ now. length now.z - now.index;
+  scan-measure = λ now. length now.z - now.index;
 }
 

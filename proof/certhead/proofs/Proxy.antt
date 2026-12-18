@@ -1,0 +1,137 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The answers to the goals of `proxy_dot`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Proxy ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, min, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.certhead.crate.needs use proxy_dot-loop-index-preserved-goal, proxy_dot-returns-goal
+from Rattle.certhead.specs use AbsLe, dot_sum
+from RattleIntegers.Integer use
+    negative, negative_part, pos, positive_part, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use
+    integers, negative_part-add, negative_part-mul, negative_part-neg, negative_part-negative,
+    one_part_zero, positive_part-add, positive_part-mul, positive_part-neg, positive_part-negative
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, length, length-take, take, take-length, take-suc,
+    take_of_length-le, elements
+from native.Nat use mul-le-mul, mul-zero, suc-min-suc
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- dot_sum of two lists with one more element at the end
+dot_sum-snoc : (xs ys : List ℤ) (x y : ℤ) → length xs ≡ length ys
+    → dot_sum (xs ++ [ x ]) (ys ++ [ y ]) ≡ dot_sum xs ys +ℤ (x *ℤ y)
+dot_sum-snoc [] [] x y h = grind (integers)
+dot_sum-snoc [] (y' ∷ ys) x y h = absurd (omega h)
+dot_sum-snoc (x' ∷ xs) [] x y h = absurd (omega h)
+dot_sum-snoc (x' ∷ xs) (y' ∷ ys) x y h =
+    let ih = dot_sum-snoc xs ys x y (omega h) in
+    rw ih (grind (integers))
+
+-- min a b = 0 means one of them is zero
+min-zero-eq : (a b : ℕ) → min a b ≡ 0 → (a ≡ 0) ⊎ (b ≡ 0)
+min-zero-eq zero b h = inl refl
+min-zero-eq (suc a) zero h = inr refl
+min-zero-eq (suc a) (suc b) h = absurd (omega (suc-min-suc a b, h))
+
+-- both parts of an integer bounded by b
+absle_parts : (b : ℕ) (x : ℤ) → AbsLe b x → positive_part x ≤ b × negative_part x ≤ b
+absle_parts b x h =
+    let h1 : positive_part x ≤ b + negative_part x = omega (h.1.by_parts) in
+    let h2 : negative_part x ≤ b + positive_part x =
+        omega (h.0.by_parts, negative_part-negative b, positive_part-negative b) in
+    elim (min-zero-eq (positive_part x) (negative_part x) (one_part_zero x)) [
+    | inl pz ↦ (omega (pz), omega (h2, pz))
+    | inr nz ↦ (omega (h1, nz), omega (nz)) ]
+
+-- |x y| <= b1 * b2
+absle_mul : (b1 b2 : ℕ) (x y : ℤ) → AbsLe b1 x → AbsLe b2 y → AbsLe (b1 * b2) (x *ℤ y)
+absle_mul b1 b2 x y hx hy =
+    let px = absle_parts b1 x hx in
+    let py = absle_parts b2 y hy in
+    let pn = positive_part-neg (pos (b1 * b2)) in
+    let nn = negative_part-neg (pos (b1 * b2)) in
+    elim (min-zero-eq (positive_part y) (negative_part y) (one_part_zero y)) [
+    | inl yp0 ↦
+        let z1 : positive_part x * positive_part y ≡ zero = ap (λ z. positive_part x * z) yp0 ∙ mul-zero (positive_part x) in
+        let z2 : negative_part x * positive_part y ≡ zero = ap (λ z. negative_part x * z) yp0 ∙ mul-zero (negative_part x) in
+        let bp : positive_part (x *ℤ y) ≤ b1 * b2 = omega (positive_part-mul x y, z1, mul-le-mul px.1 py.1) in
+        let bn : negative_part (x *ℤ y) ≤ b1 * b2 = omega (negative_part-mul x y, z2, mul-le-mul px.0 py.1) in
+        ( record { by_parts = omega (bn, pn, nn) }, record { by_parts = omega (bp, pn, nn) } )
+    | inr yn0 ↦
+        let z1 : positive_part x * negative_part y ≡ zero = ap (λ z. positive_part x * z) yn0 ∙ mul-zero (positive_part x) in
+        let z2 : negative_part x * negative_part y ≡ zero = ap (λ z. negative_part x * z) yn0 ∙ mul-zero (negative_part x) in
+        let bp : positive_part (x *ℤ y) ≤ b1 * b2 = omega (positive_part-mul x y, z2, mul-le-mul px.0 py.0) in
+        let bn : negative_part (x *ℤ y) ≤ b1 * b2 = omega (negative_part-mul x y, z1, mul-le-mul px.1 py.0) in
+        ( record { by_parts = omega (bn, pn, nn) }, record { by_parts = omega (bp, pn, nn) } ) ]
+
+pub proxy_dot-loop-index-preserved {𝓁} : proxy_dot-loop-index-preserved-goal {𝓁}
+proxy_dot-loop-index-preserved known =
+    let inv = known.loop-index.invariant in
+    let i = known.loop-index.index in
+    let qw = known.args.qw.now in
+    let qx = known.args.qx.now in
+    let hlt : i < length qw = subst (λ z. i < z) known.len.ensures.value known.loop-index-test.is in
+    let hltx : i < length qx = omega (hlt, known.requires.unnamed-1) in
+    let e_idx : known.index.result ≡ suc i = known.index.is ∙ omega in
+    let a_eq : known.a.result ≡ get_or qw i (pos 0) =
+        known.a.is ∙ cc (known.element-qw.is, get_elem?-eq-get_or qw (pos 0) hlt) in
+    let b_eq : known.b.result ≡ get_or qx i (pos 0) =
+        known.b.is ∙ cc (known.element-qx.is, get_elem?-eq-get_or qx (pos 0) hltx) in
+    let e_len : length (take i qw) ≡ length (take i qx) =
+        omega (length-take i qw, length-take i qx, known.requires.unnamed-1) in
+    let e_tw : take (suc i) qw ≡ take i qw ++ [ get_or qw i (pos 0) ] = take-suc qw i (pos 0) hlt in
+    let e_tx : take (suc i) qx ≡ take i qx ++ [ get_or qx i (pos 0) ] = take-suc qx i (pos 0) hltx in
+    let e_dot : dot_sum (take (suc i) qw) (take (suc i) qx)
+            ≡ dot_sum (take i qw) (take i qx) +ℤ (get_or qw i (pos 0) *ℤ get_or qx i (pos 0)) =
+        ap₂ dot_sum e_tw e_tx ∙
+          dot_sum-snoc (take i qw) (take i qx) (get_or qw i (pos 0)) (get_or qx i (pos 0)) e_len in
+    let e_prod : known.a.result *ℤ known.b.result ≡ get_or qw i (pos 0) *ℤ get_or qx i (pos 0) =
+        ap₂ (λ p q. p *ℤ q) a_eq b_eq in
+    let g = get_or qw i (pos 0) *ℤ get_or qx i (pos 0) in
+    let e_acc : known.acc.result ≡ dot_sum (take i qw) (take i qx) +ℤ g =
+        known.acc.is ∙ ap (λ z. known.loop-index.acc +ℤ z) e_prod ∙ ap (λ z. z +ℤ g) inv.0 in
+    let val0 : known.acc.result ≡ dot_sum (take (suc i) qw) (take (suc i) qx) = e_acc ∙ sym e_dot in
+    let val : known.acc.result ≡ dot_sum (take known.index.result qw) (take known.index.result qx) =
+        subst⁻¹ (λ n. known.acc.result ≡ dot_sum (take n qw) (take n qx)) e_idx val0 in
+    let bound : known.index.result ≤ length qw = omega (known.index.is, inv.1, hlt) in
+    let hA : AbsLe 127 known.a.result = subst⁻¹ (λ z. AbsLe 127 z) a_eq (known.requires.unnamed-3 i hlt) in
+    let hB : AbsLe 16383 known.b.result = subst⁻¹ (λ z. AbsLe 16383 z) b_eq (known.requires.unnamed-4 i hltx) in
+    let hAB : AbsLe (127 * 16383) (known.a.result *ℤ known.b.result) =
+        absle_mul 127 16383 known.a.result known.b.result hA hB in
+    let pOld = absle_parts (i * 127 * 16383) known.loop-index.acc inv.2 in
+    let pAB = absle_parts (127 * 16383) (known.a.result *ℤ known.b.result) hAB in
+    let bnd = known.index.result * 127 * 16383 in
+    let lower : negative bnd ≤ℤ known.acc.result =
+        record { by_parts = subst⁻¹
+            (λ z. positive_part (negative bnd) + negative_part z ≤ positive_part z + negative_part (negative bnd))
+            known.acc.is
+            (omega (e_idx, positive_part-neg (pos bnd), negative_part-neg (pos bnd),
+                positive_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                negative_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                pOld.0, pOld.1, pAB.0, pAB.1)) } in
+    let upper : known.acc.result ≤ℤ pos bnd =
+        record { by_parts = subst⁻¹
+            (λ z. positive_part z + negative_part (pos bnd) ≤ positive_part (pos bnd) + negative_part z)
+            known.acc.is
+            (omega (e_idx, positive_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                negative_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                pOld.0, pOld.1, pAB.0, pAB.1)) } in
+    (val, bound, (lower, upper))
+
+pub proxy_dot-returns {𝓁} : proxy_dot-returns-goal {𝓁}
+proxy_dot-returns known =
+    let inv = known.loop-index.invariant in
+    let i = known.loop-index.index in
+    let qw = known.args.qw.now in
+    let qx = known.args.qx.now in
+    let hle : length qw ≤ i = subst (λ z. z ≤ i) known.len.ensures.value known.loop-index-test.is in
+    let hlen : i ≡ length qw = omega (inv.1, hle) in
+    let e1 : take i qw ≡ qw = subst⁻¹ (λ n. take n qw ≡ qw) hlen (take-length qw) in
+    let hq : length qx ≤ i = omega (hlen, known.requires.unnamed-1) in
+    let e2 : take i qx ≡ qx = take_of_length-le qx hq in
+    inv.0 ∙ ap₂ dot_sum e1 e2
