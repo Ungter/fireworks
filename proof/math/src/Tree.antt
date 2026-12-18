@@ -6,16 +6,17 @@
 -- where u is binary32's unit roundoff (2^-24) and e0 its underflow error (2^-150).
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
-from native.Nat use le-max_left, le-max_right
-from reals.Rational.Rat use inv, nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
+from native.Nat use le-max_left, le-max_right, pow-succ'
+from reals.Rational.Rat use inv, nat, neg, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
-from reals.Solver.Linear use lin, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
+from reals.Solver.Linear use lin, decide, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs
 from reals.Solver.Poly use alike, follows
 from reals.Solver.RatSolve use fold-//, reify
 from reals.Solver.Ring use ring
 from RattleIeee.Float use Format, binary32
+from std.List use []
 from RattleFloats.Value use fl, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
@@ -535,3 +536,116 @@ div_le a t c hc h =
 gamma_cor : (k : ℕ) → nat k * u < 𝟙 → Q k - 𝟙 ≤ (nat k * u) * inv (𝟙 - nat k * u)
 gamma_cor k h =
     div_le (Q k - 𝟙) (nat k * u) (𝟙 - nat k * u) (sub_pos_of_lt (nat k * u) h) (Q_gamma_mul k h)
+
+-- ---- the closed form bounded by the contract's gamma and the e0 term
+
+closed_le_gamma : (t : ETree) (D : ℕ) → nle (depth t) D → nat D * u < 𝟙 →
+    closed t ≤ (nat D * u) * inv (𝟙 - nat D * u) * mag t + (P D - 𝟙) * Q D * e0
+closed_le_gamma t D hD hlt =
+    let qm : Q (depth t) ≤ Q D = Q_mono (depth t) D hD in
+    let pm : P (depth t) ≤ P D = P_mono (depth t) D hD in
+    let g : Q (depth t) - 𝟙 ≤ (nat D * u) * inv (𝟙 - nat D * u) =
+        ≤_trans (Q (depth t) - 𝟙) (Q D - 𝟙) ((nat D * u) * inv (𝟙 - nat D * u))
+            (sub_le_sub (Q (depth t)) (Q D) 𝟙 qm) (gamma_cor D hlt) in
+    let h1 : (Q (depth t) - 𝟙) * mag t ≤ ((nat D * u) * inv (𝟙 - nat D * u)) * mag t =
+        mul_le_mul (Q (depth t) - 𝟙) ((nat D * u) * inv (𝟙 - nat D * u)) (mag t) (mag t)
+            (sub_nonneg 𝟙 (Q (depth t)) (Q_one (depth t))) g (mag_nonneg t) (≤_refl ℚ_algebra (mag t)) in
+    let q0 : 𝟘 ≤ Q (depth t) = ≤_trans 𝟘 𝟙 (Q (depth t)) zero-le-one (Q_one (depth t)) in
+    let p0 : 𝟘 ≤ P (depth t) - 𝟙 = sub_nonneg 𝟙 (P (depth t)) (P_one (depth t)) in
+    let h2a : P (depth t) - 𝟙 ≤ P D - 𝟙 = sub_le_sub (P (depth t)) (P D) 𝟙 pm in
+    let h2 : (P (depth t) - 𝟙) * Q (depth t) * e0 ≤ (P D - 𝟙) * Q D * e0 =
+        mul_le_mul ((P (depth t) - 𝟙) * Q (depth t)) ((P D - 𝟙) * Q D) e0 e0
+            (mul_nonneg (P (depth t) - 𝟙) (Q (depth t)) p0 q0)
+            (mul_le_mul (P (depth t) - 𝟙) (P D - 𝟙) (Q (depth t)) (Q D) p0 h2a q0 qm)
+            e0_nonneg (≤_refl ℚ_algebra e0) in
+    ≤_trans (closed t) ((Q (depth t) - 𝟙) * mag t + (P (depth t) - 𝟙) * Q (depth t) * e0)
+        ((nat D * u) * inv (𝟙 - nat D * u) * mag t + (P D - 𝟙) * Q D * e0)
+        (≤_refl ℚ_algebra (closed t))
+        (sum_le ((Q (depth t) - 𝟙) * mag t) ((nat D * u) * inv (𝟙 - nat D * u) * mag t)
+            ((P (depth t) - 𝟙) * Q (depth t) * e0) ((P D - 𝟙) * Q D * e0) h1 h2)
+
+-- P k is nat (2 ^ k)
+P_pow : (k : ℕ) → P k ≡ nat (2 ^ k)
+P_pow zero = refl
+P_pow (suc k) =
+    ap (λ z. nat 2 * z) (P_pow k) ∙ sym (nat-mul 2 (2 ^ k)) ∙ ap nat (sym (pow-succ' 2 k))
+
+-- numeric facts at D = 37 (nat 37 * u = 37 / 2^24)
+d37_lt_aux : (x : ℚ) → 𝟘 ≤ x → nat 37 * u < 𝟙
+d37_lt_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h g. refute (h & g) unfold follows in tt
+
+d37_lt : nat 37 * u < 𝟙
+d37_lt = d37_lt_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+d37_half_aux : (x : ℚ) → 𝟘 ≤ x → nat 37 * u * nat 2 ≤ 𝟙
+d37_half_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+d37_half : nat 37 * u * nat 2 ≤ 𝟙
+d37_half = d37_half_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+half_of_le : (x : ℚ) → x * nat 2 ≤ 𝟙 → 1 // 2 ≤ 𝟙 - x
+half_of_le = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+two_of_half : (x : ℚ) → x * (1 // 2) ≤ 𝟙 → x ≤ nat 2
+two_of_half = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+-- Q 37 <= 2
+Q37_le_two : Q 37 ≤ nat 2
+Q37_le_two =
+    let b = Q_bernoulli 37 d37_lt in
+    let hq : 𝟘 ≤ Q 37 = ≤_trans 𝟘 𝟙 (Q 37) zero-le-one (Q_one 37) in
+    let hc : 1 // 2 ≤ 𝟙 - nat 37 * u = half_of_le (nat 37 * u) d37_half in
+    let step : Q 37 * (1 // 2) ≤ Q 37 * (𝟙 - nat 37 * u) =
+        mul_le_mul (Q 37) (Q 37) (1 // 2) (𝟙 - nat 37 * u) hq (≤_refl ℚ_algebra (Q 37))
+            (//_nonneg 1 2) hc in
+    two_of_half (Q 37) (≤_trans (Q 37 * (1 // 2)) (Q 37 * (𝟙 - nat 37 * u)) 𝟙 step b)
+
+-- the numeric tiny bound: 2^37 * 2 * e0 <= 1e-19
+tiny_aux : (x : ℚ) → 𝟘 ≤ x → nat (2 ^ 37) * nat 2 * e0 ≤ 1 // (10 ^ 19)
+tiny_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+tiny_num : nat (2 ^ 37) * nat 2 * e0 ≤ 1 // (10 ^ 19)
+tiny_num = tiny_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+add_le_add_left : (a b c : ℚ) → b ≤ c → a + b ≤ a + c
+add_le_add_left = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+sub_le_self_aux : (x y : ℚ) → 𝟘 ≤ y → x - 𝟙 ≤ x
+sub_le_self_aux = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+sub_le_self : (x : ℚ) → x - 𝟙 ≤ x
+sub_le_self x = sub_le_self_aux x 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+-- the closed form for depth <= 37, in the contract's shape
+closed37 : (t : ETree) → nle (depth t) 37 →
+    closed t ≤ (nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19)
+closed37 t hD =
+    let g = closed_le_gamma t 37 hD d37_lt in
+    let q0 : 𝟘 ≤ Q 37 = ≤_trans 𝟘 𝟙 (Q 37) zero-le-one (Q_one 37) in
+    let p1 : P 37 ≤ nat (2 ^ 37) = ≤_of_≡ ℚ_algebra (P 37) (nat (2 ^ 37)) (P_pow 37) in
+    let psub : P 37 - 𝟙 ≤ nat (2 ^ 37) =
+        ≤_trans (P 37 - 𝟙) (P 37) (nat (2 ^ 37)) (sub_le_self (P 37)) p1 in
+    let p0 : 𝟘 ≤ P 37 - 𝟙 = sub_nonneg 𝟙 (P 37) (P_one 37) in
+    let e2 : (P 37 - 𝟙) * Q 37 ≤ nat (2 ^ 37) * nat 2 =
+        mul_le_mul (P 37 - 𝟙) (nat (2 ^ 37)) (Q 37) (nat 2) p0 psub q0 Q37_le_two in
+    let e3 : (P 37 - 𝟙) * Q 37 * e0 ≤ nat (2 ^ 37) * nat 2 * e0 =
+        mul_le_mul ((P 37 - 𝟙) * Q 37) (nat (2 ^ 37) * nat 2) e0 e0
+            (mul_nonneg (P 37 - 𝟙) (Q 37) p0 q0) e2 e0_nonneg (≤_refl ℚ_algebra e0) in
+    let e4 : (P 37 - 𝟙) * Q 37 * e0 ≤ 1 // (10 ^ 19) =
+        ≤_trans ((P 37 - 𝟙) * Q 37 * e0) (nat (2 ^ 37) * nat 2 * e0) (1 // (10 ^ 19)) e3 tiny_num in
+    let g2 : (nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + (P 37 - 𝟙) * Q 37 * e0
+            ≤ (nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19) =
+        add_le_add_left ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t)
+            ((P 37 - 𝟙) * Q 37 * e0) (1 // (10 ^ 19)) e4 in
+    ≤_trans (closed t)
+        ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + (P 37 - 𝟙) * Q 37 * e0)
+        ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19)) g g2
+
+-- the reference tree error in the certified-interval shape
+pub row_bound37 : (t : ETree) → nle (depth t) 37 →
+    close ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19)) (eval t) (exact t)
+row_bound37 t hD =
+    close_mono (bound t) ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19)) (eval t) (exact t)
+        (tree_error t)
+        (≤_trans (bound t) (closed t) ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19))
+            (bound_le_closed t) (closed37 t hD))
