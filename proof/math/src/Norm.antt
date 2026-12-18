@@ -1,0 +1,241 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The fp64 squared-norm computation: square each entry (rounded), accumulate
+-- sequentially (rounded), take the correctly rounded square root, multiply by
+-- the contract's slack (rounded). The stored norm dominates the true norm.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌-◌ as nsub, ◌*◌ as nmul, ◌≤◌ as nle
+from reals.Rational.Rat use nat, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use
+    add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
+    //_nonneg, ℚ_algebra
+from RattleFloats.Proofs.Weights use zero-le-one
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono
+from reals.Solver.RatSolve use fold-//
+from RattleIeee.Float use Format, binary64
+from RattleFloats.Value use fl, root, root_to_round, underflow_error, unit_error
+from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- binary64's unit roundoff (2^-53), underflow error (2^-1075), and the slack
+abbrev pub u64 : ℚ
+u64 = unit_error binary64
+
+abbrev pub e064 : ℚ
+e064 = underflow_error binary64
+
+abbrev pub slack : ℚ
+slack = 𝟙 + 1 // (10 ^ 10)
+
+-- Σ a_i²
+abbrev pub sqsum : List ℚ → ℚ
+sqsum [] = 𝟘
+sqsum (x ∷ xs) = x * x + sqsum xs
+
+-- one step: square (rounded), add to the accumulator (rounded)
+abbrev pub accStep : ℚ → ℚ → ℚ
+accStep acc a = fl binary64 (acc + fl binary64 (a * a))
+
+-- the sequential accumulator
+abbrev pub normAcc : ℚ → List ℚ → ℚ
+normAcc acc [] = acc
+normAcc acc (a ∷ rest) = normAcc (accStep acc a) rest
+
+-- the stored norm: correctly rounded square root, times slack, rounded
+abbrev pub normVal : List ℚ → ℚ
+normVal xs = fl binary64 (fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack)
+
+-- ---- arithmetic helpers
+
+le_add_right : (x y : ℚ) → 𝟘 ≤ y → x ≤ x + y
+le_add_right x y h = lin h (reify atom) unfold follows in tt
+
+u64_nonneg : 𝟘 ≤ u64
+u64_nonneg = //_nonneg _ _
+
+e064_nonneg : 𝟘 ≤ e064
+e064_nonneg = //_nonneg _ _
+
+one_le_add_u64 : 𝟙 ≤ 𝟙 + u64
+one_le_add_u64 = le_add_right 𝟙 u64 u64_nonneg
+
+-- |x| <= |y| + |x - y|
+abs_le_add : (x y : ℚ) → abs x ≤ abs y + abs (x - y)
+abs_le_add x y =
+    abs-≤ ℚ_algebra x (abs y + abs (x - y))
+        (lin (≤-abs ℚ_algebra y & ≤-abs ℚ_algebra (x - y)) (reify atom) unfold follows in tt)
+        (lin (neg-≤-abs ℚ_algebra y & neg-≤-abs ℚ_algebra (x - y)) (reify atom) unfold follows in tt)
+
+-- |x - z| <= |x - y| + |y - z|
+abs_tri : (x y z : ℚ) → abs (x - z) ≤ abs (x - y) + abs (y - z)
+abs_tri x y z =
+    abs-≤ ℚ_algebra (x - z) (abs (x - y) + abs (y - z))
+        (lin (≤-abs ℚ_algebra (x - y) & ≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
+        (lin (neg-≤-abs ℚ_algebra (x - y) & neg-≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
+
+fl_abs_error : (f : Format) (x : ℚ) → abs (fl f x - x) ≤ unit_error f * abs x + underflow_error f
+fl_abs_error f x =
+    let w = fl_error f x in
+    abs-≤ ℚ_algebra (fl f x - x) (unit_error f * abs x + underflow_error f)
+        (lin w.0 (reify atom) unfold follows in tt)
+        (lin w.1 (reify atom) unfold follows in tt)
+
+-- the one-step error of accStep
+step_close : (acc a : ℚ) → 𝟘 ≤ acc →
+    abs (accStep acc a - (acc + a * a)) ≤ u64 * (nat 2 + u64) * (acc + a * a) + (nat 2 + u64) * e064
+step_close acc a hacc =
+    let t = fl binary64 (a * a) in
+    let e1 : abs (t - a * a) ≤ u64 * abs (a * a) + e064 = fl_abs_error binary64 (a * a) in
+    let a2 : 𝟘 ≤ a * a = square_nonneg ℚ_algebra a in
+    let sq : abs (a * a) ≡ a * a = abs_of_nonneg ℚ_algebra (a * a) a2 in
+    let e1' : abs (t - a * a) ≤ u64 * (a * a) + e064 =
+        subst (λ z. abs (t - a * a) ≤ u64 * z + e064) sq e1 in
+    let e2 : abs (accStep acc a - (acc + t)) ≤ u64 * abs (acc + t) + e064 =
+        fl_abs_error binary64 (acc + t) in
+    let bt0 : abs t ≤ abs (a * a) + (u64 * (a * a) + e064) =
+        lin (abs_le_add t (a * a) & e1') (reify atom) unfold follows in tt in
+    let bt : abs t ≤ a * a + (u64 * (a * a) + e064) =
+        subst (λ z. abs t ≤ z + (u64 * (a * a) + e064)) sq bt0 in
+    let bt2a : abs (acc + t) ≤ abs acc + (a * a + (u64 * (a * a) + e064)) =
+        lin (abs-add ℚ_algebra acc t & bt) (reify atom) unfold follows in tt in
+    let bt2 : abs (acc + t) ≤ acc + (a * a + (u64 * (a * a) + e064)) =
+        subst (λ z. abs (acc + t) ≤ z + (a * a + (u64 * (a * a) + e064)))
+            (abs_of_nonneg ℚ_algebra acc hacc) bt2a in
+    let mu0 : abs (acc + t) * u64 ≤ (acc + (a * a + (u64 * (a * a) + e064))) * u64 =
+        mul_mono ℚ_algebra (abs (acc + t)) (acc + (a * a + (u64 * (a * a) + e064))) u64 u64_nonneg bt2 in
+    let mu : u64 * abs (acc + t) ≤ u64 * (acc + (a * a + (u64 * (a * a) + e064))) =
+        subst (λ z. z ≤ u64 * (acc + (a * a + (u64 * (a * a) + e064))))
+            (sym (mul_comm u64 (abs (acc + t))))
+            (subst (λ z. abs (acc + t) * u64 ≤ z)
+                (mul_comm (acc + (a * a + (u64 * (a * a) + e064))) u64) mu0) in
+    let tri0 : abs (accStep acc a - (acc + a * a)) ≤
+            abs (accStep acc a - (acc + t)) + abs ((acc + t) - (acc + a * a)) =
+        abs_tri (accStep acc a) (acc + t) (acc + a * a) in
+    let shift_abs : (acc + t) - (acc + a * a) ≡ t - a * a = ring (reify atom) (unfold alike in tt) in
+    let tri : abs (accStep acc a - (acc + a * a)) ≤ abs (accStep acc a - (acc + t)) + abs (t - a * a) =
+        subst (λ z. abs (accStep acc a - (acc + a * a)) ≤ abs (accStep acc a - (acc + t)) + abs z) shift_abs tri0 in
+    let A : abs (accStep acc a - (acc + a * a)) ≤
+            u64 * (acc + (a * a + (u64 * (a * a) + e064))) + u64 * (a * a) + nat 2 * e064 =
+        lin (tri & e2 & e1' & mu) (reify atom) unfold follows in tt in
+    let t1 : 𝟘 ≤ u64 * acc = mul_nonneg u64 acc u64_nonneg hacc in
+    let t2 : 𝟘 ≤ u64 * acc * u64 = mul_nonneg (u64 * acc) u64 t1 u64_nonneg in
+    let nn : 𝟘 ≤ u64 * acc + u64 * acc * u64 = lin (t1 & t2) (reify atom) unfold follows in tt in
+    let shift : u64 * (acc + (a * a + (u64 * (a * a) + e064))) + u64 * (a * a) + nat 2 * e064
+                  + (u64 * acc + u64 * acc * u64)
+              ≡ u64 * (nat 2 + u64) * (acc + a * a) + (nat 2 + u64) * e064 =
+        ring (reify atom) (unfold alike in tt) in
+    subst (λ z. abs (accStep acc a - (acc + a * a)) ≤ z) shift
+        (≤_trans _ _ _ A (le_add_right _ _ nn))
+
+-- (1+u)^k
+abbrev pub Q64 : ℕ → ℚ
+Q64 zero = 𝟙
+Q64 (suc k) = (𝟙 + u64) * Q64 k
+
+-- Bernoulli: 1 + k u <= (1+u)^k
+Q64_ge : (k : ℕ) → 𝟙 + nat k * u64 ≤ Q64 k
+Q64_ge zero = lin (≤_refl ℚ_algebra 𝟙) (reify atom) unfold follows in tt
+Q64_ge (suc k) =
+    let ih : 𝟙 + nat k * u64 ≤ Q64 k = Q64_ge k in
+    let q1 : 𝟙 ≤ Q64 k = lin (ih & //_nonneg k 1 & u64_nonneg) (reify atom) unfold follows in tt in
+    let ns : nat (suc k) ≡ nat k + 𝟙 = ap nat (sym omega) ∙ nat-add k 1 in
+    let step : 𝟙 + (nat k + 𝟙) * u64 ≤ (𝟙 + u64) * Q64 k =
+        lin (ih & q1 & (u64_nonneg ✕ q1) & u64_nonneg & //_nonneg k 1) (reify atom) unfold follows in tt in
+    subst (λ z. 𝟙 + z * u64 ≤ (𝟙 + u64) * Q64 k) (sym ns) step
+
+Q64_one : (k : ℕ) → 𝟙 ≤ Q64 k
+Q64_one k = lin (Q64_ge k & //_nonneg k 1 & u64_nonneg) (reify atom) unfold follows in tt
+
+u64_le_half : u64 ≤ 1 // 2
+u64_le_half = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+sqsum_nonneg : (xs : List ℚ) → 𝟘 ≤ sqsum xs
+sqsum_nonneg [] = ≤_refl ℚ_algebra 𝟘
+sqsum_nonneg (x ∷ xs) =
+    let ih : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
+    lin (square_nonneg ℚ_algebra x & ih) (reify atom) unfold follows in tt
+
+-- the arithmetic step of the fold induction
+fold_step_arith : (k : ℕ) (u T e0 Qk : ℚ) → 𝟘 ≤ u → u ≤ 1 // 2 → 𝟘 ≤ T → 𝟘 ≤ e0 →
+    nat k * u ≤ 1 // 8 → 𝟙 + nat k * u ≤ Qk →
+    nat 4 * nat k * u * T + (𝟙 + nat 4 * nat k * u) * ((nat 2 + u) * u * T + (nat 2 + u) * e0)
+        + nat 4 * nat k * e0 * Qk
+    ≤ nat 4 * (nat k + 𝟙) * u * T + nat 4 * (nat k + 𝟙) * e0 * ((𝟙 + u) * Qk)
+fold_step_arith k u T e0 Qk hu hU hT he0 hk hq =
+    let ku_nn : 𝟘 ≤ nat k * u = mul_nonneg (nat k) u (//_nonneg k 1) hu in
+    let u1 : 𝟘 ≤ 𝟙 - nat 2 * u = lin (hU) (reify atom) unfold follows in tt in
+    let one_plus : 𝟘 ≤ 𝟙 + u + nat k * u = lin (hu & ku_nn) (reify atom) unfold follows in tt in
+    let two : 𝟘 ≤ nat 2 + nat 3 * u + nat 4 * ((nat k * u) * (nat k * u)) =
+        lin (hu & (ku_nn ✕ ku_nn)) (reify atom) unfold follows in tt in
+    lin ((hT ✕ hu ✕ u1) & (hT ✕ (hu ✕ hk)) & (hT ✕ (hu ✕ (hu ✕ hk))) & (hT ✕ hu ✕ hu)
+          & (he0 ✕ hq ✕ one_plus) & (he0 ✕ two))
+        (reify atom) unfold follows in tt
+
+-- the fold error: |normAcc acc xs - (acc + sqsum xs)| <= 4 k u T + 4 k e0 (1+u)^k
+fold_close : (acc : ℚ) (xs : List ℚ) (T : ℚ) → 𝟘 ≤ acc → acc + sqsum xs ≤ T →
+    nat (length xs) * u64 ≤ 1 // 8 →
+    abs (normAcc acc xs - (acc + sqsum xs)) ≤
+      nat 4 * nat (length xs) * u64 * T + nat 4 * nat (length xs) * e064 * Q64 (length xs)
+fold_close acc [] T hacc hT hk =
+    let e : acc - (acc + sqsum []) ≡ 𝟘 = ring (reify atom) (unfold alike in tt) in
+    let z : abs (normAcc acc [] - (acc + sqsum [])) ≡ 𝟘 =
+        ap abs e ∙ abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘) in
+    subst (λ w. w ≤ nat 4 * nat (length {A = ℚ} []) * u64 * T + nat 4 * nat (length {A = ℚ} []) * e064 * Q64 (length {A = ℚ} []))
+        (sym z) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt)
+fold_close acc (a ∷ rest) T hacc hT hk =
+    let k = length rest in
+    let t = fl binary64 (a * a) in
+    let s = accStep acc a in
+    let a2 : 𝟘 ≤ a * a = square_nonneg ℚ_algebra a in
+    let at : 𝟘 ≤ acc + t = lin (hacc & fl_nonneg binary64 (a * a) a2) (reify atom) unfold follows in tt in
+    let hs : 𝟘 ≤ s = fl_nonneg binary64 (acc + t) at in
+    let E = u64 * (nat 2 + u64) * (acc + a * a) + (nat 2 + u64) * e064 in
+    let e_s : abs (s - (acc + a * a)) ≤ E = step_close acc a hacc in
+    let es_le : s - (acc + a * a) ≤ E =
+        ≤_trans (s - (acc + a * a)) (abs (s - (acc + a * a))) E (≤-abs ℚ_algebra (s - (acc + a * a))) e_s in
+    let S_nn : 𝟘 ≤ sqsum rest = sqsum_nonneg rest in
+    let hT1 : acc + a * a ≤ T = lin (hT & S_nn) (reify atom) unfold follows in tt in
+    let hT' : s + sqsum rest ≤ T + E = lin (hT & es_le) (reify atom) unfold follows in tt in
+    let ns : nat (suc k) ≡ nat k + 𝟙 = ap nat (sym omega) ∙ nat-add k 1 in
+    let hk1 : (nat k + 𝟙) * u64 ≤ 1 // 8 = subst (λ z. z * u64 ≤ 1 // 8) ns hk in
+    let ku_le : nat k * u64 ≤ 1 // 8 =
+        ≤_trans (nat k * u64) ((nat k + 𝟙) * u64) (1 // 8) (lin (u64_nonneg) (reify atom) unfold follows in tt) hk1 in
+    let ih : abs (normAcc s rest - (s + sqsum rest)) ≤
+            nat 4 * nat k * u64 * (T + E) + nat 4 * nat k * e064 * Q64 k =
+        fold_close s rest (T + E) hs hT' ku_le in
+    let tri0 : abs (normAcc s rest - (acc + (a * a + sqsum rest))) ≤
+            abs (normAcc s rest - (s + sqsum rest)) + abs ((s + sqsum rest) - (acc + (a * a + sqsum rest))) =
+        abs_tri (normAcc s rest) (s + sqsum rest) (acc + (a * a + sqsum rest)) in
+    let sh : (s + sqsum rest) - (acc + (a * a + sqsum rest)) ≡ s - (acc + a * a) =
+        ring (reify atom) (unfold alike in tt) in
+    let tri : abs (normAcc s rest - (acc + (a * a + sqsum rest))) ≤
+            abs (normAcc s rest - (s + sqsum rest)) + abs (s - (acc + a * a)) =
+        subst (λ z. abs (normAcc s rest - (acc + (a * a + sqsum rest))) ≤
+                abs (normAcc s rest - (s + sqsum rest)) + abs z) sh tri0 in
+    let tot : abs (normAcc acc (a ∷ rest) - (acc + sqsum (a ∷ rest))) ≤
+            nat 4 * nat k * u64 * (T + E) + nat 4 * nat k * e064 * Q64 k + E =
+        lin (tri & ih & e_s) (reify atom) unfold follows in tt in
+    let ku_nn : 𝟘 ≤ nat k * u64 = mul_nonneg (nat k) u64 (//_nonneg k 1) u64_nonneg in
+    let one4 : 𝟘 ≤ 𝟙 + nat 4 * nat k * u64 = lin (ku_nn) (reify atom) unfold follows in tt in
+    let u2 : 𝟘 ≤ u64 * (nat 2 + u64) = mul_nonneg u64 (nat 2 + u64) u64_nonneg (lin (u64_nonneg) (reify atom) unfold follows in tt) in
+    let Tgap : 𝟘 ≤ T - (acc + a * a) = lin (hT1) (reify atom) unfold follows in tt in
+    let step1 : nat 4 * nat k * u64 * (T + E) + nat 4 * nat k * e064 * Q64 k + E
+            ≤ nat 4 * nat k * u64 * T + (𝟙 + nat 4 * nat k * u64) * ((nat 2 + u64) * u64 * T + (nat 2 + u64) * e064)
+                + nat 4 * nat k * e064 * Q64 k =
+        lin (one4 ✕ u2 ✕ Tgap) (reify atom) unfold follows in tt in
+    let T_nn : 𝟘 ≤ T = lin (hT & hacc & S_nn & a2) (reify atom) unfold follows in tt in
+    let step2 : nat 4 * nat k * u64 * T + (𝟙 + nat 4 * nat k * u64) * ((nat 2 + u64) * u64 * T + (nat 2 + u64) * e064)
+                + nat 4 * nat k * e064 * Q64 k
+            ≤ nat 4 * (nat k + 𝟙) * u64 * T + nat 4 * (nat k + 𝟙) * e064 * ((𝟙 + u64) * Q64 k) =
+        fold_step_arith k u64 T e064 (Q64 k) u64_nonneg u64_le_half T_nn e064_nonneg ku_le (Q64_ge k) in
+    let chain : abs (normAcc acc (a ∷ rest) - (acc + sqsum (a ∷ rest))) ≤
+            nat 4 * (nat k + 𝟙) * u64 * T + nat 4 * (nat k + 𝟙) * e064 * ((𝟙 + u64) * Q64 k) =
+        ≤_trans _ _ _ tot (≤_trans _ _ _ step1 step2) in
+    subst (λ z. abs (normAcc acc (a ∷ rest) - (acc + sqsum (a ∷ rest))) ≤
+            nat 4 * z * u64 * T + nat 4 * z * e064 * Q64 (suc k)) (sym ns) chain
