@@ -13,13 +13,14 @@ from reals.Rational.RatLaws use
 from RattleFloats.Proofs.Weights use zero-le-one
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
-from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-mul
 from reals.Solver.RatSolve use fold-//
 from RattleIeee.Float use Format, binary64
 from RattleFloats.Value use fl, root, root_to_round, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
 from native.List use length
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
@@ -239,3 +240,54 @@ fold_close acc (a ∷ rest) T hacc hT hk =
         ≤_trans _ _ _ tot (≤_trans _ _ _ step1 step2) in
     subst (λ z. abs (normAcc acc (a ∷ rest) - (acc + sqsum (a ∷ rest))) ≤
             nat 4 * z * u64 * T + nat 4 * z * e064 * Q64 (suc k)) (sym ns) chain
+
+-- ---- domain and bounds
+
+-- the input bound B = 2^20 and the least nonzero magnitude L = 2^-149
+abbrev pub B2 : ℚ
+B2 = nat (2 ^ 20)
+
+abbrev pub L2 : ℚ
+L2 = 1 // (2 ^ 149)
+
+-- every entry is bounded by B, and each is either 0 or at least L2 in magnitude
+abbrev pub VecOk : ℚ → List ℚ → Type 0
+VecOk B [] = Unit {0}
+VecOk B (a ∷ rest) = (abs a ≤ B) × (((a ≡ 𝟘) ⊎ (L2 ≤ abs a)) × VecOk B rest)
+
+sqsum_le : (xs : List ℚ) (B : ℚ) → VecOk B xs → sqsum xs ≤ nat (length xs) * (B * B)
+sqsum_le [] B ok = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+sqsum_le (a ∷ rest) B ok =
+    let aB : abs a ≤ B = ok.0 in
+    let okr : VecOk B rest = ok.1.1 in
+    let ih : sqsum rest ≤ nat (length rest) * (B * B) = sqsum_le rest B okr in
+    let aa : a * a ≤ B * B = subst (λ z. z ≤ B * B) (abs-square ℚ_algebra a)
+        (mul_mono₂ ℚ_algebra (abs a) B (abs a) B (abs_nonneg ℚ_algebra a) (abs_nonneg ℚ_algebra a) aB aB) in
+    let ns : nat (suc (length rest)) ≡ nat (length rest) + 𝟙 = ap nat (sym omega) ∙ nat-add (length rest) 1 in
+    let step : a * a + sqsum rest ≤ (nat (length rest) + 𝟙) * (B * B) =
+        lin (aa & ih) (reify atom) unfold follows in tt in
+    subst (λ z. a * a + sqsum rest ≤ z * (B * B)) (sym ns) step
+
+L2_nonneg : 𝟘 ≤ L2
+L2_nonneg = //_nonneg 1 _
+
+sqsum_pos_ge : (xs : List ℚ) (B : ℚ) → VecOk B xs → 𝟘 < sqsum xs → L2 * L2 ≤ sqsum xs
+sqsum_pos_ge [] B ok h = lin (h) (reify atom) unfold follows in tt
+sqsum_pos_ge (a ∷ rest) B ok h =
+    let okr : VecOk B rest = ok.1.1 in
+    let alt : (a ≡ 𝟘) ⊎ (L2 ≤ abs a) = ok.1.0 in
+    elim alt [
+    | inl az ↦
+        let az2 : a * a ≡ 𝟘 =
+            subst (λ z. z * z ≡ 𝟘) (sym az) (ring (reify atom) (unfold alike in tt)) in
+        let h2 : 𝟘 < 𝟘 + sqsum rest = subst (λ z. 𝟘 < z + sqsum rest) az2 h in
+        let h3 : 𝟘 < sqsum rest = subst (λ z. 𝟘 < z) (ring (reify atom) (unfold alike in tt)) h2 in
+        let ih : L2 * L2 ≤ sqsum rest = sqsum_pos_ge rest B okr h3 in
+        let ih' : L2 * L2 ≤ 𝟘 + sqsum rest =
+            subst (λ z. L2 * L2 ≤ z) (ring (reify atom) (unfold alike in tt)) ih in
+        subst (λ z. L2 * L2 ≤ z + sqsum rest) (sym az2) ih'
+    | inr la ↦
+        let sq : L2 * L2 ≤ abs a * abs a =
+            mul_mono₂ ℚ_algebra L2 (abs a) L2 (abs a) L2_nonneg L2_nonneg la la in
+        let sq' : L2 * L2 ≤ a * a = subst (λ z. L2 * L2 ≤ z) (abs-square ℚ_algebra a) sq in
+        lin (sq' & sqsum_nonneg rest) (reify atom) unfold follows in tt ]
