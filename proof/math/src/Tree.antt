@@ -7,11 +7,11 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
 from native.Nat use le-max_left, le-max_right
-from reals.Rational.Rat use nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, nat-add, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
+from reals.Rational.Rat use inv, nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
 from reals.Solver.Linear use lin, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
-from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, ≤-abs, neg-≤-abs
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs
 from reals.Solver.Poly use alike, follows
 from reals.Solver.RatSolve use fold-//, reify
 from reals.Solver.Ring use ring
@@ -511,3 +511,27 @@ Q_gamma_mul k h =
     let b2 : Q k * (𝟙 - nat k * u) - (𝟙 - nat k * u) ≤ nat k * u =
         subst (λ z. Q k * (𝟙 - nat k * u) - (𝟙 - nat k * u) ≤ z) (sub_one_ring (nat k * u)) b' in
     rw (sym (gamma_ring (Q k) (nat k * u))) b2
+
+-- ---- division: from a product bound to the contract's gamma
+
+pos_ne : (c : ℚ) → 𝟘 < c → ¬ (c ≡ 𝟘)
+pos_ne = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h g. refute (of_< h & of_≡ g) unfold follows in tt
+
+sub_pos_of_lt : (t : ℚ) → t < 𝟙 → 𝟘 < 𝟙 - t
+sub_pos_of_lt = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h g. refute (of_< h & g) unfold follows in tt
+
+-- a * c <= t with c > 0 gives a <= t * inv c
+div_le : (a t c : ℚ) → 𝟘 < c → a * c ≤ t → a ≤ t * inv c
+div_le a t c hc h =
+    let h0 : ¬ (c ≡ 𝟘) = pos_ne c hc in
+    let e1 : (t * inv c) * c ≡ t * (inv c * c) = mul_assoc t (inv c) c in
+    let e2 : inv c * c ≡ c * inv c = mul_comm_ring (inv c) c in
+    let e3 : c * inv c ≡ 𝟙 = mul-inv c h0 in
+    let e4 : t * 𝟙 ≡ t = mul-one t in
+    let eq : (t * inv c) * c ≡ t = e1 ∙ ap (λ z. t * z) (e2 ∙ e3) ∙ e4 in
+    mul_cancel ℚ_algebra a (t * inv c) c hc (subst⁻¹ (λ z. a * c ≤ z) eq h)
+
+-- the contract's gamma form: (1+u)^k - 1 <= k u / (1 - k u) for k u < 1
+gamma_cor : (k : ℕ) → nat k * u < 𝟙 → Q k - 𝟙 ≤ (nat k * u) * inv (𝟙 - nat k * u)
+gamma_cor k h =
+    div_le (Q k - 𝟙) (nat k * u) (𝟙 - nat k * u) (sub_pos_of_lt (nat k * u) h) (Q_gamma_mul k h)

@@ -17,9 +17,9 @@ admitted, 0 rejected, 0 holes.
 | binary32 tree error | `proof/math/src/Tree.antt` | `tree_error`: `|eval t − exact t| ≤ bound t`, where `eval` rounds every leaf product and every sum to binary32 (uses `RattleFloats.Proofs.Rounding.fl_error`: `|fl x − x| ≤ 2^-24·|x| + 2^-150`) |
 | closed-form tree bound | `proof/math/src/Tree.antt` | `bound_le_closed`: `bound t ≤ ((1+u)^depth t − 1)·mag t + (2^depth t − 1)·(1+u)^depth t·e0` with `u = 2^-24`, `e0 = 2^-150` |
 | Bernoulli bound for γ | `proof/math/src/Tree.antt` | `Q_bernoulli`/`Q_gamma_mul`: `(1+u)^k·(1 − k·u) ≤ 1` and `((1+u)^k − 1)·(1 − k·u) ≤ k·u` for `k·u < 1` |
+| contract γ form | `proof/math/src/Tree.antt` | `gamma_cor`: `(1+u)^k − 1 ≤ (k·u)·inv(1 − k·u)` for `k·u < 1` (via `div_le` + `Order.mul_cancel`) |
 
-The contract's γ for a depth-d reduction (`gu = d·2^-24`, `γ = gu/(1−gu)`) follows
-from `Q_gamma_mul` by one division step.
+83 declarations admitted, 0 rejected, 0 holes.
 
 ## In progress
 
@@ -35,8 +35,8 @@ from `Q_gamma_mul` by one division step.
     fallback); contract `ensures Argmax z result`;
   - loop invariants in `proofs/Invariants.antt`.
 - **Next math steps** (to finish the one-row bound):
-  1. `(Q d − 1) ≤ γ_d` (division step from `Q_gamma_mul`);
-  2. `(P d − 1)·Q d·e0 ≤ tiny = 1e-19`;
+  1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
+  2. `(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37 (numeric);
   3. fp64 norm computation dominates the true norms (`slack = 1+1e-10` vs
      γ_1024(binary64) ≈ 1.1e-13);
   4. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
