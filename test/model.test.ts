@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { loadArtifact, type ArtifactIo } from '../src/model/artifact.ts'
 import { BpeTokenizer } from '../src/model/tokenizer.ts'
 import { GptNeoxBody } from '../src/model/gptneox.ts'
@@ -96,6 +96,24 @@ test('pythia body: TS forward matches torch hidden states', async () => {
   assert.ok(maxRel < 2e-2, 'hidden states should track torch fp32 closely')
   assert.equal(tokenAgree, checked, 'TS body should reproduce all reference tokens')
 })
+
+test(
+  'smollm2 artifact: BF16 head replays like the C++ harness',
+  { skip: !existsSync(`${ROOT}/smollm2/meta.json`) && 'smollm2 artifact not extracted' },
+  async () => {
+    const art = await loadArtifact('/artifacts/smollm2', fsIo)
+    assert.equal(art.meta.v, 49152)
+    assert.equal(art.meta.d, 576)
+    assert.equal(art.meta.packing, 'bf16')
+    const n = 12
+    const stats = replayFixtures(art.head, art.fixtureVectors.slice(0, n), art.fixtureTokens.slice(0, n))
+    assert.equal(stats.certVsDense, 0)
+    assert.equal(stats.certVsReference, 0)
+    console.log(
+      `[smollm2 replay] ${n} positions: mean survivors ${stats.meanSurvivors.toFixed(2)}, seed errors ${stats.seedErrors}`,
+    )
+  },
+)
 
 test('pythia tokenizer: fixtures from transformers roundtrip through the TS BPE', async () => {
   const art = await loadArtifact('/artifacts/pythia', fsIo)

@@ -79,6 +79,16 @@ reference tokens:
 With an INT4 body even the untouched original head answers differently at 362
 of 896 positions — the guarantee is about the head step, not the model.
 
+## TypeScript port and web demo
+
+`src/certhead/` ports the contract to TypeScript (same arithmetic, same double accumulation
+order, same tie rules — see `docs/contract.md`). On the pythia-14m fixtures it reproduces this
+report's harness statistics exactly: 0/384 screened-vs-dense disagreements, 5 seed errors
+rescued, mean 1.27 rows rescored (max 4), 0 fallbacks, worst bound use 38.3% on the audited
+subset (43.5% over the full 19.3M row checks in the C++ run). The browser demo replays the
+same 384 positions, runs the pythia-14m body in TypeScript (384/384 reference tokens
+reproduced) and measures its own timings client-side — see `README.md`.
+
 ## What is not claimed
 
 - Not lossless INT8 compression of the whole model: the body and its cache are

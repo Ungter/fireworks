@@ -1,0 +1,94 @@
+# CertHead · frozen contract (v1)
+
+Proposal step 2. Everything the TypeScript port (`src/certhead/`) implements and the tests
+check. The C++ harness in `experiments/certhead.cpp` is the oracle, not trusted proof code.
+
+## 1. Inputs
+
+| | |
+|---|---|
+| Hidden vector `x` | binary32 values, length `d`. Domain: every `|x_i| ≤ 2^20` and (`x_i = 0` or `|x_i| ≥ 2^-40`). NaN / ±Inf rejected. |
+| Head rows `W` | `v × d`, packed FP16 or BF16 bits. Packing exactness is checked, never rounded. |
+| Shape | `d % 32 == 0`, `d ≤ 1024`, `v ≥ 1`. |
+
+Out-of-domain input raises `DomainError`; the screened path must not be used (the demo falls
+back to the dense scorer and flags the step).
+
+## 2. Reference scorer `z_i` — the contract FP32 reduction
+
+Port of `dense_dot` in `experiments/certhead.cpp`:
+
+- four independent 8-lane FMA streams over 32-element blocks — lane-wise fused multiply-add,
+  single FP32 rounding per element operation;
+- FP32 pairwise sums `(a+b)+(c+e)`, then the 128-bit fold, then the 4→2→1 shuffle fold;
+- weights decoded exactly from FP16/BF16; `x` read straight from binary32.
+
+In TypeScript each lane step is `Math.fround(acc + w*x)`: the product of two binary32 values
+is exact in binary64, the double sum rounds once, the narrowing rounds once more. The
+double-rounding deviation is bounded by ~1 ulp53, far below the radius slack terms.
+
+**Winner:** the lowest token ID among maximum `z_i` (strict `>` scan from index 0).
+
+## 3. Proxy and norms
+
+Per row: `scale_w = f32(peak_w / 127)` (`1` if `peak = 0`), codes
+`q_w = clamp(rne(w / scale_w), −127, 127)` where `rne` is round-half-to-even. Norms in fp64:
+`‖w‖`, `‖ŵ‖`, `‖w−ŵ‖`, each multiplied by `slack = 1.0000000001`.
+
+Per vector: the same with limit `16383` → int16 codes `q_x`, `scale_x`, norms.
+
+A binary32 scale times any supported code is exact in binary64, so every residual is computed
+without rounding error.
+
+## 4. Center, radius, upper bound
+
+```
+proxyDot = Σ q_w[i] · q_x[i]                    exact (|sum| < 2^31, fp64 exact to 2^53)
+center   = proxyDot · (scale_x · scale_w)        fp64
+γ        = gu / (1 − gu),  gu = (d/32 + 5)·2⁻²⁴
+radius   = [ (γ·‖w‖ + ‖w−ŵ‖)·‖x‖
+           + ‖ŵ‖·‖x−x̂‖
+           + |center|·1e-12 ] · slack + 1e-19
+upper    = center + radius
+```
+
+**Contract obligation:** `center − radius ≤ z_i ≤ upper` for every row. `γ·‖w‖·‖x‖` covers the
+FP32 rounding of the reference tree; `‖w−ŵ‖·‖x‖ + ‖ŵ‖·‖x−x̂‖` covers both quantization
+residuals by Cauchy–Schwarz; the last terms absorb fp64 rounding of `center` and subnormals.
+
+## 5. Decision
+
+1. `seed = argmax center` (lowest ID on ties); `score = z_seed` (one reference dot product).
+2. Keep `i ≠ seed` iff `upper_i ≥ score` — **ties are kept**.
+3. If `kept + 1 > floor(v / 8)` → return `dense(x)` (full reference pass).
+4. Otherwise `best = seed`; for each kept `i` in ascending order: if `z_i > score` or
+   (`z_i == score` and `i < best`) → `best = i, score = z_i`. Return `best`.
+
+## 6. Correctness statement
+
+Given the obligation in §4: `screen(x) = dense(x)` for every supported `x`.
+
+- a discarded row has `z_i ≤ upper_i < score = z_seed` — it cannot be the winner;
+- every surviving row and the seed are scored exactly, and the tie rule is identical to the
+  dense rule (lowest ID among equal maxima);
+- the fallback path is the dense scorer itself.
+
+Weakened variants (sabotage knobs in `Sabotage`): `shrinkRadius < 1` breaks §4; `dropTies`
+drops the `=` in step 2, which can discard an exact tie; `skipSeedRescore` uses the proxy
+center as `score`; `incumbentTies` drops the `i < best` tie rule in step 4.
+
+## 7. Verification status
+
+| what | where | result |
+|---|---|---|
+| ported `test_head` fixtures (both packings, bits 4/8, 64 random + ones/zeros, misleading-32, width-1024 extremes, domain rejects) | `test/core.test.ts` | pass |
+| adversarial suite (aligned residuals, domain edges, rne ties, extreme codes, duplicate-row ties, fallback boundary, hill-climb bound-ratio search) | `test/adversarial.test.ts` | pass, 0 violations |
+| real-data replay, pythia-14m, 384 positions | `test/model.test.ts` + Replay tab | 0/384 screen ≠ dense, 5 seed errors rescued, mean 1.27 rows rescored — matches the C++ harness |
+| real-data replay, SmolLM2-135M, 384 positions | Replay tab (artifact) | see demo |
+| **machine-checked proof that the running kernel computes valid bounds** | Rattle refinement backend | **proposed, not yet done** |
+
+## 8. What is outside the claim
+
+The transformer body, GPU execution, sampling, training and parity with arbitrary inference
+engines. The certificate covers the head step given a supported hidden vector; changing body
+weights changes the input (see the 4-bit body experiment in the report).
