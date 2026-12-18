@@ -18,8 +18,13 @@ admitted, 0 rejected, 0 holes.
 | closed-form tree bound | `proof/math/src/Tree.antt` | `bound_le_closed`: `bound t ≤ ((1+u)^depth t − 1)·mag t + (2^depth t − 1)·(1+u)^depth t·e0` with `u = 2^-24`, `e0 = 2^-150` |
 | Bernoulli bound for γ | `proof/math/src/Tree.antt` | `Q_bernoulli`/`Q_gamma_mul`: `(1+u)^k·(1 − k·u) ≤ 1` and `((1+u)^k − 1)·(1 − k·u) ≤ k·u` for `k·u < 1` |
 | contract γ form | `proof/math/src/Tree.antt` | `gamma_cor`: `(1+u)^k − 1 ≤ (k·u)·inv(1 − k·u)` for `k·u < 1` (via `div_le` + `Order.mul_cancel`) |
+| closed form ≤ γ·mag + e0-term | `proof/math/src/Tree.antt` | `closed_le_gamma`: `closed t ≤ (D·u)·inv(1 − D·u)·mag t + (P D − 1)·Q D·e0` for `depth t ≤ D` |
+| numeric facts at D = 37 | `proof/math/src/Tree.antt` | `d37_lt`, `d37_half`, `Q37_le_two`, `tiny_num`: `2^38·2^-150 ≤ 10^-19` (machine-checked by the reals solver) |
+| **one-row reference error** | `proof/math/src/Tree.antt` | `row_bound37`: `\|eval t − exact t\| ≤ γ₃₇·mag t + 10^-19`, `γ₃₇ = 37u·inv(1−37u)`, for any reduction tree of `depth t ≤ 37` (covers `d ≤ 1024`) |
+| fp64 accumulator, one step | `proof/math/src/Norm.antt` | `step_close`: `\|accStep acc a − (acc + a²)\| ≤ u64(2+u64)(acc + a²) + (2+u64)·e0₆₄` |
+| fp64 accumulator, whole fold | `proof/math/src/Norm.antt` | `fold_close`: `\|normAcc acc xs − (acc + sqsum xs)\| ≤ 4k·u64·T + 4k·e0₆₄·(1+u64)^k` for `k = length xs`, `k·u64 ≤ 1/8`, `acc + sqsum xs ≤ T` |
 
-83 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: 99 declarations admitted in `Tree.antt`, 22 in `Norm.antt`, 0 rejected, 0 holes.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -57,12 +62,13 @@ arithmetic still to be formalized.
 
 - **Next math steps** (to finish the one-row bound):
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
-  2. `(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37 (numeric);
-  3. fp64 norm computation dominates the true norms (`slack = 1+1e-10` vs
-     γ_1024(binary64) ≈ 1.1e-13);
-  4. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
+  2. ~~`(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37~~ — done (`closed37`, `row_bound37`);
+  3. ~~fp64 accumulator error of the norm fold~~ — done (`fold_close` in `Norm.antt`);
+  4. fp64 norm computation dominates the true norms: the sqrt rounding and the
+     slack multiply on top of `fold_close` (`slack = 1+1e-10` vs γ_1024(binary64) ≈ 1.1e-13);
+  5. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
      and centre rounding ≤ 1e-12·|centre|;
-  5. composition: `|eval t − centre| ≤ radius`.
+  6. composition: `|eval t − centre| ≤ radius`.
 
 ## How to resume
 
