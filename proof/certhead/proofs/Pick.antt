@@ -15,7 +15,7 @@ from Rattle.certhead.crate.proofs.Argmax use leℤ_refl, leℤ_trans, leℤ_of_l
 from Rattle.certhead.specs use Argmax, InPick, PickInv, Survivor, Survivors
 from RattleIntegers.Integer use
     eqb_ℤ, leb_ℤ, negative, negative_part, pos, positive_part, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
-from RattleIntegers.Proofs.Integer use integers
+from RattleIntegers.Proofs.Integer use eq_of_parts, integers, parts_of_ne
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
 from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
 from std.Bool use Bool, cond, false, true
@@ -145,6 +145,16 @@ certified_pick-overflow_add-count-2 known =
 
 -- ---- the scan starts at the seed
 
+-- order helpers on ℤ
+leℤ_of_eq : (a b : ℤ) → a ≡ b → a ≤ℤ b
+leℤ_of_eq a b e = subst (λ w. a ≤ℤ w) e (leℤ_refl a)
+
+ltℤ_trans_le : (a b c : ℤ) → a <ℤ b → b ≤ℤ c → a <ℤ c
+ltℤ_trans_le a b c h k = record { by_parts = omega (h.by_parts, k.by_parts) }
+
+ltℤ_of_ne_le : (a b : ℤ) → ¬ (a ≡ b) → a ≤ℤ b → a <ℤ b
+ltℤ_of_ne_le a b hne h = record { by_parts = omega (h.by_parts, parts_of_ne a b hne) }
+
 pub certified_pick-scan-init {𝓁} : certified_pick-scan-init-goal {𝓁}
 certified_pick-scan-init known =
     let z = known.args.z.now in
@@ -167,4 +177,259 @@ certified_pick-scan-init known =
               | inl jeq ↦ absurd (omega (jeq, hj))
               | inr jrest ↦ absurd (omega (jrest.0)) ] ) ) in
     (b1, pick, se_eq)
+
+-- ---- the scan keeps its invariant
+
+pub certified_pick-scan-preserved {𝓁} : certified_pick-scan-preserved-goal {𝓁}
+certified_pick-scan-preserved known =
+    let inv = known.scan.invariant in
+    let i = known.scan.index in
+    let b = known.scan.best in
+    let bs = known.scan.best_score in
+    let z = known.args.z.now in
+    let upper = known.args.upper.now in
+    let seed = known.args.seed in
+    let score = known.element-z.value in
+    let hlt : i < length z = subst (λ n. i < n) known.len-3.ensures.value known.scan-test.is in
+    let hltu : i < length upper = omega (hlt, known.requires.unnamed-1) in
+    let c1 : known.index.result ≤ length z = omega (known.index.is, inv.0, hlt) in
+    let hi : known.index.result ≡ suc i = known.index.is ∙ omega in
+    let zb : bs ≡ get_or z b (pos 0) = inv.2 in
+    let seed_le_best : get_or z seed (pos 0) ≤ℤ get_or z b (pos 0) = inv.1.1 seed (inl refl) in
+    let zseed : score ≡ get_or z seed (pos 0) =
+        cc (known.element-z.is, get_elem?-eq-get_or z (pos 0) known.requires.unnamed-3) in
+    let inpick_up : (j : ℕ) → InPick upper score seed i j → InPick upper score seed (suc i) j =
+        λ j h. elim h [
+        | inl jeq ↦ inl jeq
+        | inr jr ↦ inr (omega jr.0, jr.1) ] in
+    elim known.after-if-index-seed-2.branch [
+    | inl way ↦
+        let hne : ¬ (i ≡ seed) = way.if-index-seed-2.is in
+        let heq_u : way.element-upper.value ≡ get_or upper i (pos 0) =
+            cc (way.element-upper.is, get_elem?-eq-get_or upper (pos 0) hltu) in
+        let hge : score ≤ℤ get_or upper i (pos 0) =
+            subst (λ w. score ≤ℤ w) heq_u way.if-upper-score-then-index-seed.is in
+        let zi_eq : way.element-z-2.value ≡ (get_or z i (pos 0)) =
+            cc (way.element-z-2.is, get_elem?-eq-get_or z (pos 0) hlt) in
+        let strue : Survivor upper score seed i ≡ true =
+            survivor_true upper score seed i hne hge in
+        elim way.after-if-zi-best_score.branch [
+        | inl way2 ↦
+            let be : known.after-if-index-seed-2.best ≡ i = way.best-is ∙ way2.best-is in
+            let se : known.after-if-index-seed-2.best_score ≡ way.element-z-2.value =
+                way.best_score-is ∙ way2.best_score-is in
+            let c3 : known.after-if-index-seed-2.best_score ≡ get_or z known.after-if-index-seed-2.best (pos 0) =
+                se ∙ zi_eq ∙ ap (λ n. get_or z n (pos 0)) (sym be) in
+            elim way2.after-if-zi-best_score-then-upper-score.branch [
+            | inl way3 ↦
+                -- zi > bs: z_b < zi
+                let hgt : bs <ℤ (get_or z i (pos 0)) =
+                    subst (λ w. bs <ℤ w) zi_eq way3.if-zi-best_score.is in
+                let zblt : get_or z b (pos 0) <ℤ (get_or z i (pos 0)) =
+                    subst⁻¹ (λ w. w <ℤ (get_or z i (pos 0))) (sym zb) hgt in
+                let zble : get_or z b (pos 0) ≤ℤ (get_or z i (pos 0)) = leℤ_of_lt _ _ zblt in
+                let pick : PickInv z upper seed score (suc i) i =
+                    ( inr (omega, strue)
+                    , ( λ j hj.
+                          elim hj [
+                          | inl jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ (get_or z i (pos 0))) jeq
+                              (leℤ_trans (get_or z seed (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                seed_le_best zble)
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ leℤ_trans (get_or z j (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                  (inv.1.1 j (inr (jlt, jr.1))) zble
+                              | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ (get_or z i (pos 0))) jeq
+                                  (leℤ_refl (get_or z i (pos 0))) ] ] )
+                    , ( λ j hj hjlt.
+                          elim hj [
+                          | inl jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ (get_or z i (pos 0))) jeq
+                              (ltℤ_of_le_lt (get_or z seed (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                seed_le_best zblt)
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦
+                                  let cases2 : j < b ⊎ b ≤ j = omega in
+                                  elim cases2 [
+                                  | inl jltb ↦ ltℤ_trans_lt (get_or z j (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                      (inv.1.2 j (inr (jlt, jr.1)) jltb) zblt
+                                  | inr blej ↦ ltℤ_of_le_lt (get_or z j (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                      (inv.1.1 j (inr (jlt, jr.1))) zblt ]
+                              | inr jeq ↦ absurd (omega (jeq, hjlt)) ] ] ) ) in
+                ( c1
+                , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                    (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+                , c3 )
+            | inr way3 ↦
+                -- zi = bs and i < b
+                let zbeq : get_or z b (pos 0) ≡ (get_or z i (pos 0)) =
+                    sym (way3.if-zi-best_score-else-zi-best_score.is ∙ zb) ∙ zi_eq in
+                let pick : PickInv z upper seed score (suc i) i =
+                    ( inr (omega, strue)
+                    , ( λ j hj.
+                          elim hj [
+                          | inl jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ (get_or z i (pos 0))) jeq
+                              (leℤ_trans (get_or z seed (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                seed_le_best (leℤ_of_eq _ _ zbeq))
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ leℤ_trans (get_or z j (pos 0)) (get_or z b (pos 0)) (get_or z i (pos 0))
+                                  (inv.1.1 j (inr (jlt, jr.1))) (leℤ_of_eq _ _ zbeq)
+                              | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ (get_or z i (pos 0))) jeq
+                                  (leℤ_refl (get_or z i (pos 0))) ] ] )
+                    , ( λ j hj hjlt.
+                          elim hj [
+                          | inl jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ (get_or z i (pos 0))) jeq
+                              (subst (λ w. get_or z seed (pos 0) <ℤ w) zbeq
+                                (inv.1.2 seed (inl refl)
+                                  (omega (jeq, way3.if-index-best.is))))
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ subst (λ w. get_or z j (pos 0) <ℤ w) zbeq
+                                  (inv.1.2 j (inr (jlt, jr.1)) (omega (jlt, way3.if-index-best.is)))
+                              | inr jeq ↦ absurd (omega (jeq, hjlt)) ] ] ) ) in
+                ( c1
+                , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                    (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+                , c3 ) ]
+        | inr way2 ↦
+            -- the inner test is false: best stays b
+            let be : known.after-if-index-seed-2.best ≡ b = way.best-is ∙ way2.best-is in
+            let se : known.after-if-index-seed-2.best_score ≡ bs = way.best_score-is ∙ way2.best_score-is in
+            let c3 : known.after-if-index-seed-2.best_score ≡ get_or z known.after-if-index-seed-2.best (pos 0) =
+                se ∙ inv.2 ∙ ap (λ n. get_or z n (pos 0)) (sym be) in
+            let zi_le_b' : (get_or z i (pos 0)) ≤ℤ get_or z b (pos 0) =
+                subst (λ w. (get_or z i (pos 0)) ≤ℤ w) zb
+                    (subst (λ w. w ≤ℤ bs) zi_eq way2.if-zi-best_score.is) in
+            elim way2.not-then-zi-best_score.branch [
+            | inl way3 ↦
+                -- zi < bs
+                let zilt' : (get_or z i (pos 0)) <ℤ get_or z b (pos 0) =
+                    subst (λ w. (get_or z i (pos 0)) <ℤ w) zb
+                        (subst (λ w. w <ℤ bs) zi_eq
+                            (ltℤ_of_ne_le _ _ way3.if-zi-best_score-else-zi-best_score.is
+                                way2.if-zi-best_score.is)) in
+                let pick : PickInv z upper seed score (suc i) b =
+                    ( inpick_up b inv.1.0
+                    , ( λ j hj.
+                          elim hj [
+                          | inl jeq ↦ inv.1.1 j (inl jeq)
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ inv.1.1 j (inr (jlt, jr.1))
+                              | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ get_or z b (pos 0)) jeq zi_le_b' ] ] )
+                    , ( λ j hj hjlt.
+                          elim hj [
+                          | inl jeq ↦ inv.1.2 j (inl jeq) hjlt
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ inv.1.2 j (inr (jlt, jr.1)) hjlt
+                              | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ get_or z b (pos 0)) jeq zilt' ] ] ) ) in
+                ( c1
+                , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                    (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+                , c3 )
+            | inr way3 ↦
+                -- zi = bs and b ≤ i
+                let pick : PickInv z upper seed score (suc i) b =
+                    ( inpick_up b inv.1.0
+                    , ( λ j hj.
+                          elim hj [
+                          | inl jeq ↦ inv.1.1 j (inl jeq)
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ inv.1.1 j (inr (jlt, jr.1))
+                              | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ get_or z b (pos 0)) jeq zi_le_b' ] ] )
+                    , ( λ j hj hjlt.
+                          elim hj [
+                          | inl jeq ↦ inv.1.2 j (inl jeq) hjlt
+                          | inr jr ↦
+                              let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                              elim cases [
+                              | inl jlt ↦ inv.1.2 j (inr (jlt, jr.1)) hjlt
+                              | inr jeq ↦ absurd (omega (jeq, hjlt, way3.if-index-best.is)) ] ] ) ) in
+                ( c1
+                , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                    (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+                , c3 ) ] ]
+    | inr way ↦
+        -- the outer test is false: best and best_score stay
+        let be : known.after-if-index-seed-2.best ≡ b = way.best-is in
+        let se : known.after-if-index-seed-2.best_score ≡ bs = way.best_score-is in
+        let c3 : known.after-if-index-seed-2.best_score ≡ get_or z known.after-if-index-seed-2.best (pos 0) =
+            se ∙ inv.2 ∙ ap (λ n. get_or z n (pos 0)) (sym be) in
+        elim way.not-then-index-seed-2.branch [
+        | inl way2 ↦
+            -- i is the seed
+            let pick : PickInv z upper seed score (suc i) b =
+                ( inpick_up b inv.1.0
+                , ( λ j hj.
+                      elim hj [
+                      | inl jeq ↦ inv.1.1 j (inl jeq)
+                      | inr jr ↦
+                          let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                          elim cases [
+                          | inl jlt ↦ inv.1.1 j (inr (jlt, jr.1))
+                          | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ get_or z b (pos 0))
+                              (jeq ∙ way2.if-index-seed-2.is) seed_le_best ] ] )
+                , ( λ j hj hjlt.
+                      elim hj [
+                      | inl jeq ↦ inv.1.2 j (inl jeq) hjlt
+                      | inr jr ↦
+                          let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                          elim cases [
+                          | inl jlt ↦ inv.1.2 j (inr (jlt, jr.1)) hjlt
+                          | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ get_or z b (pos 0))
+                              (jeq ∙ way2.if-index-seed-2.is)
+                              (inv.1.2 seed (inl refl) (subst (λ n. n < b) (jeq ∙ way2.if-index-seed-2.is) hjlt)) ] ] ) ) in
+            ( c1
+            , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+            , c3 )
+        | inr way2 ↦
+            -- i survives the bound test but its bound is below the score
+            let hne : ¬ (i ≡ seed) = way2.if-index-seed-2.is in
+            let heq_u : way2.element-upper.value ≡ get_or upper i (pos 0) =
+                cc (way2.element-upper.is, get_elem?-eq-get_or upper (pos 0) hltu) in
+            let hlow : get_or upper i (pos 0) <ℤ score =
+                subst (λ w. w <ℤ score) heq_u way2.if-upper-score-then-index-seed.is in
+            let zi_le_u : (get_or z i (pos 0)) ≤ℤ get_or upper i (pos 0) = known.requires.unnamed-4 i hlt in
+            let zi_lt_seed : (get_or z i (pos 0)) <ℤ get_or z seed (pos 0) =
+                subst⁻¹ (λ w. (get_or z i (pos 0)) <ℤ w) (sym zseed)
+                    (ltℤ_of_le_lt (get_or z i (pos 0)) (get_or upper i (pos 0)) score zi_le_u hlow) in
+            let zi_le_b : (get_or z i (pos 0)) ≤ℤ get_or z b (pos 0) =
+                leℤ_trans (get_or z i (pos 0)) (get_or z seed (pos 0)) (get_or z b (pos 0))
+                    (leℤ_of_lt _ _ zi_lt_seed) seed_le_best in
+            let pick : PickInv z upper seed score (suc i) b =
+                ( inpick_up b inv.1.0
+                , ( λ j hj.
+                      elim hj [
+                      | inl jeq ↦ inv.1.1 j (inl jeq)
+                      | inr jr ↦
+                          let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                          elim cases [
+                          | inl jlt ↦ inv.1.1 j (inr (jlt, jr.1))
+                          | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) ≤ℤ get_or z b (pos 0)) jeq zi_le_b ] ] )
+                , ( λ j hj hjlt.
+                      elim hj [
+                      | inl jeq ↦ inv.1.2 j (inl jeq) hjlt
+                      | inr jr ↦
+                          let cases : j < i ⊎ j ≡ i = omega jr.0 in
+                          elim cases [
+                          | inl jlt ↦ inv.1.2 j (inr (jlt, jr.1)) hjlt
+                          | inr jeq ↦ subst⁻¹ (λ n. get_or z n (pos 0) <ℤ get_or z b (pos 0)) jeq
+                              (ltℤ_trans_le (get_or z i (pos 0)) (get_or z seed (pos 0)) (get_or z b (pos 0))
+                                zi_lt_seed seed_le_best) ] ] ) ) in
+            ( c1
+            , subst⁻¹ (λ n. PickInv z upper seed score n known.after-if-index-seed-2.best) hi
+                (subst⁻¹ (λ n. PickInv z upper seed score (suc i) n) be pick)
+            , c3 ) ] ]
+
 
