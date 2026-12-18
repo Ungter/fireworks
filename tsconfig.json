@@ -13,7 +13,10 @@
     "noEmit": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@core/*": ["./src/*"]
+    }
   },
   "include": ["src", "web/src", "test", "tools", "vite.config.ts"]
 }
