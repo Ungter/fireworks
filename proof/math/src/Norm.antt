@@ -291,3 +291,185 @@ sqsum_pos_ge (a ∷ rest) B ok h =
             mul_mono₂ ℚ_algebra L2 (abs a) L2 (abs a) L2_nonneg L2_nonneg la la in
         let sq' : L2 * L2 ≤ a * a = subst (λ z. L2 * L2 ≤ z) (abs-square ℚ_algebra a) sq in
         lin (sq' & sqsum_nonneg rest) (reify atom) unfold follows in tt ]
+
+-- ---- numeric facts about the bounds
+
+k1024_u : nat 1024 * u64 ≤ 1 // 8
+k1024_u = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+k1024_B : nat 1024 * (B2 * B2) ≤ nat (2 ^ 50)
+k1024_B = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+B2_nonneg : 𝟘 ≤ B2
+B2_nonneg = //_nonneg (2 ^ 20) 1
+
+len_ku : (xs : List ℚ) → nle (length xs) 1024 → nat (length xs) * u64 ≤ 1 // 8
+len_ku xs h =
+    let nm : nat (length xs) ≤ nat 1024 = nat_mono (length xs) 1024 h in
+    let mm : nat (length xs) * u64 ≤ nat 1024 * u64 =
+        mul_mono ℚ_algebra (nat (length xs)) (nat 1024) u64 u64_nonneg nm in
+    ≤_trans (nat (length xs) * u64) (nat 1024 * u64) (1 // 8) mm k1024_u
+
+sqsum_le50 : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs → sqsum xs ≤ nat (2 ^ 50)
+sqsum_le50 xs h ok =
+    let s1 : sqsum xs ≤ nat (length xs) * (B2 * B2) = sqsum_le xs B2 ok in
+    let nm : nat (length xs) ≤ nat 1024 = nat_mono (length xs) 1024 h in
+    let s2 : nat (length xs) * (B2 * B2) ≤ nat 1024 * (B2 * B2) =
+        mul_mono ℚ_algebra (nat (length xs)) (nat 1024) (B2 * B2)
+            (mul_nonneg B2 B2 B2_nonneg B2_nonneg) nm in
+    ≤_trans (sqsum xs) (nat 1024 * (B2 * B2)) (nat (2 ^ 50))
+        (≤_trans (sqsum xs) (nat (length xs) * (B2 * B2)) (nat 1024 * (B2 * B2)) s1 s2) k1024_B
+
+normAcc_nonneg : (acc : ℚ) → (xs : List ℚ) → 𝟘 ≤ acc → 𝟘 ≤ normAcc acc xs
+normAcc_nonneg acc [] h = h
+normAcc_nonneg acc (a ∷ rest) h =
+    let t : 𝟘 ≤ accStep acc a =
+        fl_nonneg binary64 (acc + fl binary64 (a * a))
+            (lin (h & fl_nonneg binary64 (a * a) (square_nonneg ℚ_algebra a)) (reify atom) unfold follows in tt) in
+    normAcc_nonneg (accStep acc a) rest t
+
+-- ring helpers for the Q64 upper bound
+suc_ring : (a c : ℚ) → (a + 𝟙) * c ≡ a * c + c
+suc_ring a c = ring (reify atom) (unfold alike in tt)
+
+sub_zero_ring : (x : ℚ) → x - 𝟘 ≡ x
+sub_zero_ring x = ring (reify atom) (unfold alike in tt)
+
+one_mul_ring : (x : ℚ) → 𝟙 * x ≡ x
+one_mul_ring x = ring (reify atom) (unfold alike in tt)
+
+nat_suc_ring : (k : ℕ) (c : ℚ) → nat (suc k) * c ≡ nat k * c + c
+nat_suc_ring k c =
+    let e0 : suc k ≡ nadd k (suc zero) = omega in
+    let e1 : nat (suc k) ≡ nat k + 𝟙 = ap nat e0 ∙ nat-add k (suc zero) in
+    let eq : nat (suc k) * c ≡ (nat k + 𝟙) * c = ap (λ z. z * c) e1 in
+    eq ∙ suc_ring (nat k) c
+
+zero_mul_ring : (x : ℚ) → 𝟘 * x ≡ 𝟘
+zero_mul_ring x = ring (reify atom) (unfold alike in tt)
+
+nat_zero : nat zero ≡ 𝟘
+nat_zero = refl
+
+zero_le_nat : (k : ℕ) → 𝟘 ≤ nat k
+zero_le_nat k = nat_mono zero k omega
+
+lt_of_add_right : (a b c : ℚ) → a + b < c → 𝟘 ≤ b → a < c
+lt_of_add_right a b c h k = lin (h & k) (reify atom) unfold follows in tt
+
+Q64_step : (q t u1 : ℚ) → q * (𝟙 - t) ≤ 𝟙 → 𝟘 ≤ u1 * t * q → 𝟘 ≤ u1 * u1 * q →
+    ((𝟙 + u1) * q) * (𝟙 - (t + u1)) ≤ 𝟙
+Q64_step q t u1 h k g = lin (h & k & g) (reify atom) unfold follows in tt
+
+-- (1+u)^k * (1 - k u) <= 1 for k u <= 1/8
+Q64_le : (k : ℕ) → nat k * u64 ≤ 1 // 8 → Q64 k * (𝟙 - nat k * u64) ≤ 𝟙
+Q64_le zero h =
+    let e : nat zero * u64 ≡ 𝟘 = ap (λ z. z * u64) nat_zero ∙ zero_mul_ring u64 in
+    let eq1 : Q64 zero * (𝟙 - nat zero * u64) ≡ Q64 zero * (𝟙 - 𝟘) = ap (λ z. Q64 zero * (𝟙 - z)) e in
+    let eq2 : Q64 zero * (𝟙 - 𝟘) ≡ 𝟙 = one_mul_ring (𝟙 - 𝟘) ∙ sub_zero_ring 𝟙 in
+    ≤_of_≡ ℚ_algebra (Q64 zero * (𝟙 - nat zero * u64)) 𝟙 (eq1 ∙ eq2)
+Q64_le (suc k) h =
+    let e_nat : nat (suc k) * u64 ≡ nat k * u64 + u64 = nat_suc_ring k u64 in
+    let h' : nat k * u64 + u64 ≤ 1 // 8 = subst (λ z. z ≤ 1 // 8) e_nat h in
+    let hk : nat k * u64 ≤ 1 // 8 = lin (h' & u64_nonneg) (reify atom) unfold follows in tt in
+    let ih = Q64_le k hk in
+    let qk : 𝟙 ≤ Q64 k = Q64_one k in
+    let q0 : 𝟘 ≤ Q64 k = lin (qk) (reify atom) unfold follows in tt in
+    let t0 : 𝟘 ≤ nat k * u64 = mul_nonneg (nat k) u64 (zero_le_nat k) u64_nonneg in
+    let h_utq : 𝟘 ≤ u64 * (nat k * u64) * Q64 k =
+        mul_nonneg (u64 * (nat k * u64)) (Q64 k)
+            (mul_nonneg u64 (nat k * u64) u64_nonneg t0) q0 in
+    let h_uuq : 𝟘 ≤ u64 * u64 * Q64 k = mul_nonneg (u64 * u64) (Q64 k) (mul_nonneg u64 u64 u64_nonneg u64_nonneg) q0 in
+    let step : ((𝟙 + u64) * Q64 k) * (𝟙 - (nat k * u64 + u64)) ≤ 𝟙 =
+        Q64_step (Q64 k) (nat k * u64) u64 ih h_utq h_uuq in
+    subst (λ z. ((𝟙 + u64) * Q64 k) * (𝟙 - z) ≤ 𝟙) (sym e_nat) step
+
+k1024_u43 : nat 1024 * u64 ≤ 1 // (2 ^ 43)
+k1024_u43 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+len_ku43 : (xs : List ℚ) → nle (length xs) 1024 → nat (length xs) * u64 ≤ 1 // (2 ^ 43)
+len_ku43 xs h =
+    let nm : nat (length xs) ≤ nat 1024 = nat_mono (length xs) 1024 h in
+    let mm : nat (length xs) * u64 ≤ nat 1024 * u64 =
+        mul_mono ℚ_algebra (nat (length xs)) (nat 1024) u64 u64_nonneg nm in
+    ≤_trans (nat (length xs) * u64) (nat 1024 * u64) (1 // (2 ^ 43)) mm k1024_u43
+
+abbrev pub C64 : List ℚ → ℚ
+C64 xs = nat 4 * nat (length xs) * e064 * Q64 (length xs)
+
+-- (1+u)^k <= 2 when k u <= 1/8
+Q64_le_two : (k : ℕ) → nat k * u64 ≤ 1 // 8 → Q64 k ≤ nat 2
+Q64_le_two k h =
+    let le = Q64_le k h in
+    let qk : 𝟙 ≤ Q64 k = Q64_one k in
+    let q0 : 𝟘 ≤ Q64 k = lin (qk) (reify atom) unfold follows in tt in
+    let gap : 𝟘 ≤ 1 // 8 - nat k * u64 = lin (h) (reify atom) unfold follows in tt in
+    lin (le & (gap ✕ q0)) (reify atom) unfold follows in tt
+
+C64_le : (xs : List ℚ) → nle (length xs) 1024 → C64 xs ≤ 1 // (2 ^ 1060)
+C64_le xs h =
+    let ku : nat (length xs) * u64 ≤ 1 // 8 = len_ku xs h in
+    let q2 : Q64 (length xs) ≤ nat 2 = Q64_le_two (length xs) ku in
+    let k1024 : nat (length xs) ≤ nat 1024 = nat_mono (length xs) 1024 h in
+    let q2_nn : 𝟘 ≤ Q64 (length xs) = lin (Q64_one (length xs)) (reify atom) unfold follows in tt in
+    let gapk : 𝟘 ≤ nat 1024 - nat (length xs) = lin (k1024) (reify atom) unfold follows in tt in
+    let gapq : 𝟘 ≤ nat 2 - Q64 (length xs) = lin (q2) (reify atom) unfold follows in tt in
+    lin ((gapk ✕ e064_nonneg ✕ q2_nn) & (gapq ✕ e064_nonneg) & (≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt
+
+C64_nonneg : (xs : List ℚ) → 𝟘 ≤ C64 xs
+C64_nonneg xs =
+    let k = length xs in
+    let a1 : 𝟘 ≤ nat 4 * nat k * e064 = mul_nonneg (nat 4 * nat k) e064
+        (mul_nonneg (nat 4) (nat k) (zero_le_nat 4) (zero_le_nat k)) e064_nonneg in
+    mul_nonneg (nat 4 * nat k * e064) (Q64 k) a1 (lin (Q64_one k) (reify atom) unfold follows in tt)
+
+-- crude upper bound on the accumulator
+acc_crude : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs →
+    normAcc 𝟘 xs ≤ nat 3 * sqsum xs + nat 2 * C64 xs
+acc_crude xs hlen ok =
+    let ku : nat (length xs) * u64 ≤ 1 // 8 = len_ku xs hlen in
+    let acc_nn : 𝟘 ≤ normAcc 𝟘 xs = normAcc_nonneg 𝟘 xs (≤_refl ℚ_algebra 𝟘) in
+    let hT : 𝟘 + sqsum xs ≤ normAcc 𝟘 xs + sqsum xs = lin (acc_nn) (reify atom) unfold follows in tt in
+    let f : abs (normAcc 𝟘 xs - (𝟘 + sqsum xs)) ≤
+            nat 4 * nat (length xs) * u64 * (normAcc 𝟘 xs + sqsum xs) + C64 xs =
+        fold_close 𝟘 xs (normAcc 𝟘 xs + sqsum xs) (≤_refl ℚ_algebra 𝟘) hT ku in
+    let za : 𝟘 + sqsum xs ≡ sqsum xs = ring (reify atom) (unfold alike in tt) in
+    let f' : abs (normAcc 𝟘 xs - sqsum xs) ≤
+            nat 4 * nat (length xs) * u64 * (normAcc 𝟘 xs + sqsum xs) + C64 xs =
+        subst (λ z. abs (normAcc 𝟘 xs - z) ≤
+            nat 4 * nat (length xs) * u64 * (normAcc 𝟘 xs + sqsum xs) + C64 xs) za f in
+    let ku4 : nat 4 * (nat (length xs) * u64) ≤ 1 // 2 = lin (ku) (reify atom) unfold follows in tt in
+    let ku4nn : 𝟘 ≤ 1 // 2 - nat 4 * (nat (length xs) * u64) = lin (ku4) (reify atom) unfold follows in tt in
+    let S_nn : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
+    lin (f' & ≤-abs ℚ_algebra (normAcc 𝟘 xs - sqsum xs) & (ku4nn ✕ acc_nn) & (ku4nn ✕ S_nn))
+        (reify atom) unfold follows in tt
+
+-- refined lower bound on the accumulator
+acc_low : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs →
+    sqsum xs * (𝟙 - 1 // (2 ^ 38)) - 1 // (2 ^ 1000) ≤ normAcc 𝟘 xs
+acc_low xs hlen ok =
+    let ku : nat (length xs) * u64 ≤ 1 // 8 = len_ku xs hlen in
+    let ku43 : nat (length xs) * u64 ≤ 1 // (2 ^ 43) = len_ku43 xs hlen in
+    let cle : C64 xs ≤ 1 // (2 ^ 1060) = C64_le xs hlen in
+    let cnn : 𝟘 ≤ C64 xs = C64_nonneg xs in
+    let S_nn : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
+    let hT : 𝟘 + sqsum xs ≤ nat 4 * sqsum xs + nat 2 * C64 xs = lin (S_nn & cnn) (reify atom) unfold follows in tt in
+    let f : abs (normAcc 𝟘 xs - (𝟘 + sqsum xs)) ≤
+            nat 4 * nat (length xs) * u64 * (nat 4 * sqsum xs + nat 2 * C64 xs) + C64 xs =
+        fold_close 𝟘 xs (nat 4 * sqsum xs + nat 2 * C64 xs) (≤_refl ℚ_algebra 𝟘) hT ku in
+    let za : 𝟘 + sqsum xs ≡ sqsum xs = ring (reify atom) (unfold alike in tt) in
+    let f' : abs (normAcc 𝟘 xs - sqsum xs) ≤
+            nat 4 * nat (length xs) * u64 * (nat 4 * sqsum xs + nat 2 * C64 xs) + C64 xs =
+        subst (λ z. abs (normAcc 𝟘 xs - z) ≤
+            nat 4 * nat (length xs) * u64 * (nat 4 * sqsum xs + nat 2 * C64 xs) + C64 xs) za f in
+    let ku16 : nat 16 * (nat (length xs) * u64) ≤ 1 // (2 ^ 39) = lin (ku43) (reify atom) unfold follows in tt in
+    let ku16nn : 𝟘 ≤ 1 // (2 ^ 39) - nat 16 * (nat (length xs) * u64) = lin (ku16) (reify atom) unfold follows in tt in
+    let ku8 : nat 8 * (nat (length xs) * u64) ≤ 𝟙 = lin (ku43) (reify atom) unfold follows in tt in
+    let ku8nn : 𝟘 ≤ 𝟙 - nat 8 * (nat (length xs) * u64) = lin (ku8) (reify atom) unfold follows in tt in
+    let cu : C64 xs * nat 2 ≤ (1 // (2 ^ 1060)) * nat 2 = mul_mono ℚ_algebra (C64 xs) (1 // (2 ^ 1060)) (nat 2) (zero_le_nat 2) cle in
+    let num : nat 2 * (1 // (2 ^ 1060)) ≤ 1 // (2 ^ 1000) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let num2 : 1 // (2 ^ 39) ≤ 1 // (2 ^ 38) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let p1 : 1 // (2 ^ 39) * sqsum xs ≤ 1 // (2 ^ 38) * sqsum xs =
+        mul_mono ℚ_algebra (1 // (2 ^ 39)) (1 // (2 ^ 38)) (sqsum xs) S_nn num2 in
+    lin (f' & neg-≤-abs ℚ_algebra (normAcc 𝟘 xs - sqsum xs) & (ku16nn ✕ S_nn) & (ku8nn ✕ cnn) & cu & num & p1)
+        (reify atom) unfold follows in tt
