@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+cache/
+web/public/artifacts/
+__pycache__/
+*.pyc
+*.log
+.empryo/
+fireworks/

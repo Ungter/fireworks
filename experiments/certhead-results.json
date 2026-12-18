@@ -1,0 +1,275 @@
+{
+  "date": "2026-12-18",
+  "scope": "Empirical only. Single-thread CPU, batch 1; paired sweep means in ms per generated token. See certified-greedy-report.md.",
+  "machine": "Intel Core i7-13700K, WSL2 Ubuntu 24.04, logical CPU 2",
+  "compiler": "g++ 13.3.0 -std=c++20 -O3 -mavx2 -mfma -mf16c -ffp-contract=off -Wall -Wextra -fPIC -shared",
+  "runtime": "Python 3.12.3, torch 2.8.0+cpu, transformers 4.57.6, numpy 2.3.5",
+  "experiments": [
+    {
+      "model": "EleutherAI/pythia-14m",
+      "revision": "cf967c0a9a04383db6f7b1108d86b2962634b4ac",
+      "shape": [
+        50304,
+        128
+      ],
+      "prompts": 16,
+      "steps_per_prompt": 24,
+      "cpu_threads": 1,
+      "torch_mv_disagreements": 0,
+      "w8": {
+        "seed_errors": 5,
+        "decision_errors": 0,
+        "row_checks": 19316736,
+        "max_fraction": 0.434877,
+        "survivors_p50_p95_max": [
+          1,
+          3,
+          4
+        ],
+        "mean_survivors": 1.27,
+        "fallback": 0,
+        "mean_refined": 1.27
+      },
+      "w4": {
+        "seed_errors": 73,
+        "decision_errors": 0,
+        "row_checks": 19316736,
+        "max_fraction": 0.471357,
+        "survivors_p50_p95_max": [
+          343.5,
+          2287.7999999999997,
+          7274
+        ],
+        "mean_survivors": 684.12,
+        "fallback": 2,
+        "mean_refined": 909.7
+      },
+      "head": {
+        "dense_ms": [
+          0.30496,
+          0.30146,
+          0.28619,
+          0.29754,
+          0.28315,
+          0.30322
+        ],
+        "screen_ms": [
+          0.24325,
+          0.23255,
+          0.241,
+          0.238,
+          0.23179,
+          0.2337
+        ],
+        "median_speedup": 1.2699
+      },
+      "torch_mv_ms": [
+        1.04973,
+        1.10808,
+        1.12977,
+        1.0948,
+        1.12399,
+        1.05168
+      ],
+      "live": {
+        "dense_ms": [
+          2.21946,
+          2.1544,
+          2.1565,
+          2.12971
+        ],
+        "screen_ms": [
+          1.79662,
+          1.96843,
+          1.82105,
+          1.80744
+        ],
+        "median_speedup": 1.1881
+      },
+      "body_w8": {
+        "changed_decisions": 13,
+        "affected_prompts": 9,
+        "layers": 24
+      },
+      "body_w4": {
+        "changed_decisions": 167,
+        "affected_prompts": 16,
+        "layers": 24
+      }
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-135M",
+      "revision": "93efa2f097d58c2a74874c7e644dbc9b0cee75a2",
+      "shape": [
+        49152,
+        576
+      ],
+      "prompts": 16,
+      "steps_per_prompt": 24,
+      "cpu_threads": 1,
+      "torch_mv_disagreements": 0,
+      "w8": {
+        "seed_errors": 10,
+        "decision_errors": 0,
+        "row_checks": 18874368,
+        "max_fraction": 0.196818,
+        "survivors_p50_p95_max": [
+          1,
+          7,
+          28
+        ],
+        "mean_survivors": 2.54,
+        "fallback": 0,
+        "mean_refined": 2.54
+      },
+      "w4": {
+        "seed_errors": 107,
+        "decision_errors": 0,
+        "row_checks": 18874368,
+        "max_fraction": 0.216205,
+        "survivors_p50_p95_max": [
+          48649,
+          49152,
+          49152
+        ],
+        "mean_survivors": 46843.27,
+        "fallback": 384,
+        "mean_refined": 49153
+      },
+      "head": {
+        "dense_ms": [
+          3.23402,
+          3.21802,
+          3.27791,
+          3.22571,
+          3.23696,
+          3.26188
+        ],
+        "screen_ms": [
+          1.72812,
+          1.71159,
+          1.78668,
+          1.71463,
+          1.70913,
+          1.71551
+        ],
+        "median_speedup": 1.8865
+      },
+      "torch_mv_ms": [
+        4.62652,
+        4.57444,
+        4.5913,
+        4.70775,
+        4.67429,
+        4.64305
+      ],
+      "live": {
+        "dense_ms": [
+          26.74284,
+          28.17244,
+          28.37096,
+          27.7566
+        ],
+        "screen_ms": [
+          24.57548,
+          25.1249,
+          25.47842,
+          26.48568
+        ],
+        "median_speedup": 1.1052
+      },
+      "body_w8": {
+        "changed_decisions": 13,
+        "affected_prompts": 10,
+        "layers": 210
+      },
+      "body_w4": {
+        "changed_decisions": 147,
+        "affected_prompts": 15,
+        "layers": 210
+      }
+    },
+    {
+      "model": "Qwen/Qwen2.5-0.5B",
+      "revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+      "shape": [
+        151936,
+        896
+      ],
+      "prompts": 16,
+      "steps_per_prompt": 8,
+      "cpu_threads": 1,
+      "torch_mv_disagreements": 0,
+      "w8": {
+        "seed_errors": 0,
+        "decision_errors": 0,
+        "row_checks": 19447808,
+        "max_fraction": 0.167852,
+        "survivors_p50_p95_max": [
+          1,
+          5.6499999999999915,
+          21
+        ],
+        "mean_survivors": 2.02,
+        "fallback": 0,
+        "mean_refined": 2.02
+      },
+      "w4": {
+        "seed_errors": 14,
+        "decision_errors": 0,
+        "row_checks": 19447808,
+        "max_fraction": 0.169671,
+        "survivors_p50_p95_max": [
+          43026,
+          148976.4,
+          151910
+        ],
+        "mean_survivors": 57946.55,
+        "fallback": 92,
+        "mean_refined": 111390.71
+      },
+      "head": {
+        "dense_ms": [
+          14.39824,
+          14.39674,
+          14.4024,
+          14.7606
+        ],
+        "screen_ms": [
+          7.93114,
+          7.8567,
+          7.93176,
+          7.94439
+        ],
+        "median_speedup": 1.8156
+      },
+      "torch_mv_ms": [
+        17.57688,
+        18.89561,
+        20.32304,
+        18.70767
+      ],
+      "live": {
+        "dense_ms": [
+          86.59031,
+          79.18454
+        ],
+        "screen_ms": [
+          77.0608,
+          74.67677
+        ],
+        "median_speedup": 1.0925
+      },
+      "body_w8": {
+        "changed_decisions": 4,
+        "affected_prompts": 3,
+        "layers": 168
+      },
+      "body_w4": {
+        "changed_decisions": 48,
+        "affected_prompts": 14,
+        "layers": 168
+      }
+    }
+  ]
+}
