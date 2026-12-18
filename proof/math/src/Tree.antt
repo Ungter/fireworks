@@ -1,0 +1,207 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The error bound for a binary reduction tree of binary32 roundings:
+--   |eval t - exact t| <= ((1+u)^depth t - 1) * mag t + (2^depth t - 1) * (1+u)^depth t * e0
+-- where u is binary32's unit roundoff (2^-24) and e0 its underflow error (2^-150).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max
+from reals.Rational.Rat use nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use add_comm, add_mono, mul_nonneg, ≤_trans, //_nonneg, ℚ_algebra
+from reals.Solver.Linear use lin, of_≡, over, to_≡, ≤_refl, ◌&◌
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, ≤-abs, neg-≤-abs
+from reals.Solver.Poly use alike, follows
+from reals.Solver.RatSolve use fold-//, reify
+from reals.Solver.Ring use ring
+from RattleIeee.Float use Format, binary32
+from RattleFloats.Value use fl, underflow_error, unit_error
+from RattleFloats.Proofs.Rounding use fl_error
+from std.Path use refl, sym, ◌≡◌
+
+-- |x - y| <= e, as a pair of inequalities
+abbrev pub close : ℚ → ℚ → ℚ → Type 0
+close e x y = (x ≤ y + e) × (y ≤ x + e)
+
+-- x to the power k
+abbrev pub qpow : ℚ → ℕ → ℚ
+qpow x zero = 𝟙
+qpow x (suc k) = x * qpow x k
+
+pub data ETree : Type 0 where
+  leaf : ℚ → ETree
+  node : ETree → ETree → ETree
+
+-- the FP32 reduction: every leaf product and every sum rounds to binary32
+abbrev pub eval : ETree → ℚ
+eval (leaf p) = fl binary32 p
+eval (node l r) = fl binary32 (eval l + eval r)
+
+-- the exact value: the real sum of the products
+abbrev pub exact : ETree → ℚ
+exact (leaf p) = p
+exact (node l r) = exact l + exact r
+
+-- the sum of the absolute leaf values
+abbrev pub mag : ETree → ℚ
+mag (leaf p) = abs p
+mag (node l r) = mag l + mag r
+
+-- the rounding depth: a leaf rounds once, a node once on top of its taller child
+abbrev pub depth : ETree → ℕ
+depth (leaf _) = 1
+depth (node l r) = suc (max (depth l) (depth r))
+
+-- ---- arithmetic helpers
+
+pub close_mono : (e e' x y : ℚ) → close e x y → e ≤ e' → close e' x y
+close_mono = over ℚ_algebra 4 _ λ ρ.
+    simp (reify, fold-// ρ) λ h k. (lin (h.0 & k) unfold follows in tt, lin (h.1 & k) unfold follows in tt)
+
+-- |x| <= |y| + e when x is within e of y
+neg_close : (e x y : ℚ) → y ≤ x + e → neg x ≤ neg y + e
+neg_close = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+pub abs_close : (e x y : ℚ) → close e x y → abs x ≤ abs y + e
+abs_close e x y h =
+    abs-≤ ℚ_algebra x (abs y + e)
+      (≤_trans x (y + e) (abs y + e) h.0 (add_mono y (abs y) e (≤-abs ℚ_algebra y)))
+      (≤_trans (neg x) (neg y + e) (abs y + e) (neg_close e x y h.1) (add_mono (neg y) (abs y) e (neg-≤-abs ℚ_algebra y)))
+
+le_add_right : (x y : ℚ) → 𝟘 ≤ y → x ≤ x + y
+le_add_right = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+sub_nonneg : (x y : ℚ) → x ≤ y → 𝟘 ≤ y - x
+sub_nonneg = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+sub_le_of_le : (x y e : ℚ) → x ≤ y + e → x - y ≤ e
+sub_le_of_le = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+mul_sub_ring : (c x y : ℚ) → c * y ≡ c * x + c * (y - x)
+mul_sub_ring = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+mul_add_ring : (c x y : ℚ) → c * (x + y) ≡ c * x + c * y
+mul_add_ring = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+pub mul_le_of_nonneg : (c x y : ℚ) → 𝟘 ≤ c → x ≤ y → c * x ≤ c * y
+mul_le_of_nonneg c x y h k =
+    let nn : 𝟘 ≤ c * (y - x) = mul_nonneg c (y - x) h (sub_nonneg x y k) in
+    let step : c * x ≤ c * x + c * (y - x) = le_add_right (c * x) (c * (y - x)) nn in
+    rw (mul_sub_ring c x y) step
+
+pub close_trans : (e f x y z : ℚ) → close e x y → close f y z → close (e + f) x z
+close_trans = over ℚ_algebra 5 _ λ ρ.
+    simp (reify, fold-// ρ) λ h k. (lin (h.0 & k.0) unfold follows in tt, lin (h.1 & k.1) unfold follows in tt)
+
+pub close_add : (e f x y u v : ℚ) → close e x y → close f u v → close (e + f) (x + u) (y + v)
+close_add = over ℚ_algebra 6 _ λ ρ.
+    simp (reify, fold-// ρ) λ h k. (lin (h.0 & k.0) unfold follows in tt, lin (h.1 & k.1) unfold follows in tt)
+
+pub close_scale : (c e x y : ℚ) → 𝟘 ≤ c → close e x y → close (c * e) (c * x) (c * y)
+close_scale c e x y hc h =
+    (rw (sym (mul_add_ring c y e)) (mul_le_of_nonneg c x (y + e) hc h.0),
+     rw (sym (mul_add_ring c x e)) (mul_le_of_nonneg c y (x + e) hc h.1))
+
+neg_sub_ring : (x y : ℚ) → neg (x - y) ≡ y - x
+neg_sub_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+pub close_abs : (e x y : ℚ) → close e x y → abs (x - y) ≤ e
+close_abs e x y h =
+    abs-≤ ℚ_algebra (x - y) e
+      (sub_le_of_le x y e h.0)
+      (rw (neg_sub_ring x y) (sub_le_of_le y x e h.1))
+
+-- ---- the rounding error of the tree
+
+abbrev pub u : ℚ
+u = unit_error binary32
+
+abbrev pub e0 : ℚ
+e0 = underflow_error binary32
+
+abbrev pub bound : ETree → ℚ
+bound (leaf p) = u * abs p + (𝟙 + u) * e0
+bound (node l r) = (𝟙 + u) * (bound l + bound r) + u * (mag l + mag r) + e0
+
+u_nonneg : 𝟘 ≤ u
+u_nonneg = //_nonneg _ _
+
+e0_nonneg : 𝟘 ≤ e0
+e0_nonneg = //_nonneg _ _
+
+-- the leaf: one binary32 rounding of the product
+grow_ring : (c e : ℚ) → (𝟙 + c) * e ≡ e + c * e
+grow_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+leaf_grow : (a : ℚ) → u * a + e0 ≤ u * a + (𝟙 + u) * e0
+leaf_grow a =
+    let nn : 𝟘 ≤ u * e0 = mul_nonneg u e0 u_nonneg e0_nonneg in
+    let step1 : e0 ≤ (𝟙 + u) * e0 = rw (grow_ring u e0) (le_add_right e0 (u * e0) nn) in
+    let step2 : e0 + u * a ≤ (𝟙 + u) * e0 + u * a = add_mono e0 ((𝟙 + u) * e0) (u * a) step1 in
+    rw (sym (add_comm e0 (u * a)), sym (add_comm ((𝟙 + u) * e0) (u * a))) step2
+
+tree_leaf : (p : ℚ) → close (bound (leaf p)) (eval (leaf p)) (exact (leaf p))
+tree_leaf p =
+    close_mono (u * abs p + e0) (bound (leaf p)) (fl binary32 p) p
+      (fl_error binary32 p) (leaf_grow (abs p))
+
+-- ---- the node
+
+sum_le : (a b c d : ℚ) → a ≤ b → c ≤ d → a + c ≤ b + d
+sum_le = over ℚ_algebra 4 _ λ ρ. simp (reify, fold-// ρ) λ h k. lin (h & k) unfold follows in tt
+
+add4_ring : (a b c d : ℚ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+add4_ring = over ℚ_algebra 4 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+grow2_ring : (c x y : ℚ) → (𝟙 + c) * (x + y) ≡ (x + y) + (c * x + c * y)
+grow2_ring = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+final_le : (us mg ubl ubr e bl br : ℚ)
+    → us ≤ mg + (ubl + ubr)
+    → (us + e) + (bl + br) ≤ ((bl + br) + (ubl + ubr) + mg) + e
+final_le = over ℚ_algebra 7 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+exact_le_mag : (t : ETree) → abs (exact t) ≤ mag t
+exact_le_mag (leaf p) = ≤_refl ℚ_algebra (abs p)
+exact_le_mag (node l r) =
+    ≤_trans (abs (exact l + exact r)) (abs (exact l) + abs (exact r)) (mag l + mag r)
+      (abs-add ℚ_algebra (exact l) (exact r))
+      (sum_le (abs (exact l)) (mag l) (abs (exact r)) (mag r) (exact_le_mag l) (exact_le_mag r))
+
+tree_node : (l r : ETree) → close (bound l) (eval l) (exact l) → close (bound r) (eval r) (exact r)
+    → close (bound (node l r)) (eval (node l r)) (exact (node l r))
+tree_node l r hl hr =
+    let s = eval l + eval r in
+    let fl : close (u * abs s + e0) (eval (node l r)) s = fl_error binary32 s in
+    let children : close (bound l + bound r) s (exact l + exact r) =
+        close_add (bound l) (bound r) (eval l) (exact l) (eval r) (exact r) hl hr in
+    let total : close ((u * abs s + e0) + (bound l + bound r)) (eval (node l r)) (exact l + exact r) =
+        close_trans (u * abs s + e0) (bound l + bound r) (eval (node l r)) s (exact l + exact r) fl children in
+    let al : abs (eval l) ≤ abs (exact l) + bound l = abs_close (bound l) (eval l) (exact l) hl in
+    let ar : abs (eval r) ≤ abs (exact r) + bound r = abs_close (bound r) (eval r) (exact r) hr in
+    let mid : abs (eval l) + abs (eval r) ≤ (abs (exact l) + bound l) + (abs (exact r) + bound r) =
+        sum_le (abs (eval l)) (abs (exact l) + bound l) (abs (eval r)) (abs (exact r) + bound r) al ar in
+    let mid2 : (abs (exact l) + bound l) + (abs (exact r) + bound r) ≤ (mag l + bound l) + (mag r + bound r) =
+        sum_le (abs (exact l) + bound l) (mag l + bound l) (abs (exact r) + bound r) (mag r + bound r)
+          (add_mono (abs (exact l)) (mag l) (bound l) (exact_le_mag l))
+          (add_mono (abs (exact r)) (mag r) (bound r) (exact_le_mag r)) in
+    let absS : abs s ≤ mag (node l r) + (bound l + bound r) =
+        rw (add4_ring (mag l) (mag r) (bound l) (bound r))
+          (≤_trans (abs s) (abs (eval l) + abs (eval r)) ((mag l + bound l) + (mag r + bound r))
+            (abs-add ℚ_algebra (eval l) (eval r))
+            (≤_trans (abs (eval l) + abs (eval r)) ((abs (exact l) + bound l) + (abs (exact r) + bound r))
+              ((mag l + bound l) + (mag r + bound r)) mid mid2)) in
+    let scaled : u * abs s ≤ u * (mag (node l r) + (bound l + bound r)) =
+        mul_le_of_nonneg u (abs s) (mag (node l r) + (bound l + bound r)) u_nonneg absS in
+    let scaled2 : u * abs s ≤ u * mag (node l r) + (u * bound l + u * bound r) =
+        rw (sym (mul_add_ring u (bound l) (bound r)))
+          (rw (sym (mul_add_ring u (mag (node l r)) (bound l + bound r))) scaled) in
+    let le : (u * abs s + e0) + (bound l + bound r) ≤ bound (node l r) =
+        rw (grow2_ring u (bound l) (bound r))
+          (final_le (u * abs s) (u * mag (node l r)) (u * bound l) (u * bound r) e0 (bound l) (bound r) scaled2) in
+    close_mono ((u * abs s + e0) + (bound l + bound r)) (bound (node l r)) (eval (node l r)) (exact l + exact r) total le
+
+-- ---- the theorem
+
+pub tree_error : (t : ETree) → close (bound t) (eval t) (exact t)
+tree_error (leaf p) = tree_leaf p
+tree_error (node l r) = tree_node l r (tree_error l) (tree_error r)

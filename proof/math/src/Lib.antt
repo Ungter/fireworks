@@ -15,6 +15,8 @@ from std.List use List, [], ◌∷◌
 from native.List use length
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
+pub mod Tree
+
 -- Σ a_i * a_i
 abbrev pub sqsum : List ℚ → ℚ
 sqsum [] = 𝟘
