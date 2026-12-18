@@ -1,0 +1,25 @@
+{
+  "name": "CertHeadMath",
+  "mounts": {
+    "RattleFloats": "../../logic/floats",
+    "RattleIeee": "../../logic/semantics/ieee",
+    "RattleIntegers": "../../logic/semantics/integers",
+    "RattleSep": "../../logic/sep",
+    "RattleTriples": "../../logic/triples",
+    "RattleAssertions": "../../logic/assertions",
+    "RattleDenotation": "../../logic/semantics/denotation",
+    "RattleGuarantees": "../../logic/guarantees",
+    "RattleLanguage": "../../logic/semantics/language",
+    "RattleMachine": "../../logic/semantics/machine",
+    "RattleMemory": "../../logic/semantics/memory",
+    "RattleOwnership": "../../logic/ownership",
+    "RattleSpecs": "../../logic/specs",
+    "RattleTrees": "../../logic/semantics/trees",
+    "collections": "../../../antt/port/collections",
+    "seplogic": "../../../antt/port/seplogic",
+    "native": "../../../antt/lib/native",
+    "reals": "../../../antt/lib/reals",
+    "std": "../../../antt/lib"
+  },
+  "native-extensions": ["nat"]
+}

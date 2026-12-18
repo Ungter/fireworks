@@ -1,0 +1,46 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.certhead.crate.given use certified_pick-given, dense_argmax-given, proxy_dot-given
+from Rattle.certhead.specs use AbsLe, PickInv, Survivors, dot_sum
+from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from native.List use get_or, length, take
+from std.Path use ◌≡◌
+
+abbrev pub proxy_dot {𝓁} : proxy_dot-given {𝓁, _}
+proxy_dot = record {
+  loop-index = λ now.
+      (now.acc ≡ dot_sum (take now.index now.qw.now) (take now.index now.qx.now))
+    × (now.index ≤ length now.qw.now)
+    × (AbsLe (now.index * 127 * 16383) now.acc);
+  loop-index-measure = λ now. length now.qw - now.index;
+}
+
+abbrev pub dense_argmax {𝓁} : dense_argmax-given {𝓁, _}
+dense_argmax = record {
+  loop-index = λ now.
+      (now.index ≤ length now.z.now)
+    × (now.best < now.index)
+    × (now.best_score ≡ get_or now.z.now now.best (pos 0))
+    × ((j : ℕ) → j < now.index → get_or now.z.now j (pos 0) ≤ℤ get_or now.z.now now.best (pos 0))
+    × ((j : ℕ) → j < now.best → get_or now.z.now j (pos 0) <ℤ get_or now.z.now now.best (pos 0));
+  loop-index-measure = λ now. length now.z - now.index;
+}
+
+abbrev pub certified_pick {𝓁} : certified_pick-given {𝓁, _}
+certified_pick = record {
+  loop-count = λ now.
+      (now.index ≤ length now.z.now)
+    × (now.count ≡ Survivors now.upper.now (get_or now.z.now now.args.seed (pos 0)) now.args.seed now.index);
+  loop-count-measure = λ now. length now.z - now.index;
+  loop-scan = λ now.
+      (now.index ≤ length now.z.now)
+    × PickInv now.z.now now.upper.now now.args.seed (get_or now.z.now now.args.seed (pos 0)) now.index now.best
+    × (now.best_score ≡ get_or now.z.now now.best (pos 0));
+  loop-scan-measure = λ now. length now.z - now.index;
+}
+

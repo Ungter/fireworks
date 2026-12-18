@@ -1,0 +1,100 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! The CertHead kernel, verified:
+//!   - `proxy_dot`: the exact INT8xINT16 -> INT32 accumulation (certhead.cpp's `proxy_dot`);
+//!   - `dense_argmax` / `certified_pick`: the certified selection rule with lowest-ID ties
+//!     and the dense fallback.
+
+#![targets("x86_64-linux")]
+
+ghost {
+    from Rattle.certhead.specs use dot_sum, Argmax, AbsLe
+};
+
+/// The exact INT8xINT16 -> INT32 accumulation of certhead.cpp's `proxy_dot`.
+///
+/// With d <= 1024 and codes clamped to +-127 (weights) and +-16383 (activations),
+/// every partial sum is at most 1024 * 127 * 16383 = 2,130,576,384 < 2^31, so the
+/// i32 accumulation cannot overflow and returns the exact integer sum.
+#[total]
+pub fn proxy_dot(qw: &[i8], qx: &[i16]) -> i32
+    requires { length qw.now ≡ length qx.now }
+    requires { length qw.now ≤ 1024 }
+    requires { (i : ℕ) → (h : i < length qw.now) → specs.AbsLe 127 (get_or qw.now i (pos 0)) }
+    requires { (i : ℕ) → (h : i < length qx.now) → specs.AbsLe 16383 (get_or qx.now i (pos 0)) }
+    ensures { result ≡ specs.dot_sum qw.now qx.now }
+{
+    let mut acc: i32 = 0;
+    let mut index: usize = 0;
+    while index < qw.len() {
+        let a = qw[index] as i32;
+        let b = qx[index] as i32;
+        acc += a * b;
+        index += 1;
+    }
+    acc
+}
+
+/// Dense argmax over exact scores, lowest token ID among equal maxima.
+#[total]
+pub fn dense_argmax(z: &[i64]) -> usize
+    requires { 0 < length z.now }
+    ensures { specs.Argmax z.now result }
+{
+    let mut best: usize = 0;
+    let mut best_score: i64 = z[0];
+    let mut index: usize = 1;
+    while index < z.len() {
+        let zi = z[index];
+        if zi > best_score {
+            best = index;
+            best_score = zi;
+        }
+        index += 1;
+    }
+    best
+}
+
+/// The certified selection rule, over exact integer scores.
+///
+/// `z[i]` is the reference score of row i and `upper[i]` a certified upper bound
+/// (`z[i] <= upper[i]`, the contract's obligation). The rule rescales the proxy seed,
+/// keeps every row whose bound reaches the seed's exact score (ties kept), and
+/// returns the lowest-ID argmax of the kept rows; if more than v/8 rows survive,
+/// it falls back to the dense scan. The result equals the dense argmax.
+#[total]
+pub fn certified_pick(z: &[i64], upper: &[i64], seed: usize) -> usize
+    requires { length z.now ≡ length upper.now }
+    requires { 0 < length z.now }
+    requires { seed < length z.now }
+    requires { (i : ℕ) → (h : i < length z.now) → get_or z.now i (pos 0) ≤ℤ get_or upper.now i (pos 0) }
+    ensures { specs.Argmax z.now result }
+{
+    let score = z[seed];
+    let mut count: usize = 0;
+    let mut index: usize = 0;
+    'count: while index < z.len() {
+        if index != seed && upper[index] >= score {
+            count += 1;
+        }
+        index += 1;
+    }
+    if count + 1 > z.len() / 8 {
+        return dense_argmax(z);
+    }
+    let mut best = seed;
+    let mut best_score = score;
+    let mut index = 0;
+    'scan: while index < z.len() {
+        if index != seed && upper[index] >= score {
+            let zi = z[index];
+            if zi > best_score || (zi == best_score && index < best) {
+                best = index;
+                best_score = zi;
+            }
+        }
+        index += 1;
+    }
+    best
+}

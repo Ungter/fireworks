@@ -1,0 +1,124 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Cauchy-Schwarz over lists of rationals, and the Lagrange identity behind it.
+-- The certificate's residual terms are bounded with this; see docs/contract.md.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use add-zero, add_mono, ℚ_algebra
+from reals.Solver.Linear use lin, of_≡, over, square_nonneg, to_≡, ≤_refl, ◌&◌
+from reals.Solver.Poly use alike, follows
+from reals.Solver.RatSolve use fold-//, reify
+from reals.Solver.Ring use ring
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Σ a_i * a_i
+abbrev pub sqsum : List ℚ → ℚ
+sqsum [] = 𝟘
+sqsum (x ∷ xs) = x * x + sqsum xs
+
+-- Σ a_i * b_i
+abbrev pub dot : List ℚ → List ℚ → ℚ
+dot [] _ = 𝟘
+dot (x ∷ xs) (y ∷ ys) = x * y + dot xs ys
+dot _ [] = 𝟘
+
+-- Σ_j (x * y_j - y * x_j)^2, paired from the front
+abbrev pub against : ℚ → ℚ → List ℚ → List ℚ → ℚ
+against x y [] _ = 𝟘
+against x y (x' ∷ xs) (y' ∷ ys) = (x * y' - y * x') * (x * y' - y * x') + against x y xs ys
+against x y _ [] = 𝟘
+
+-- Σ_{i<j} (a_i b_j - a_j b_i)^2
+abbrev pub lagrange : List ℚ → List ℚ → ℚ
+lagrange [] _ = 𝟘
+lagrange (x ∷ xs) (y ∷ ys) = lagrange xs ys + against x y xs ys
+lagrange _ [] = 𝟘
+
+-- ---- ring identities, by the ring solver
+
+against_sq_ring : (a b c d e f g : ℚ)
+    → (a * d - b * c) * (a * d - b * c) + (a * a * e - nat 2 * (a * b) * f + b * b * g)
+      ≡ a * a * (d * d + e) - nat 2 * (a * b) * (c * d + f) + b * b * (c * c + g)
+against_sq_ring = over ℚ_algebra 7 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+lagrange_step_ring : (a b c d e : ℚ)
+    → (a * a + c) * (b * b + d)
+      ≡ (a * b + e) * (a * b + e) + ((c * d - e * e) + (a * a * d - nat 2 * (a * b) * e + b * b * c))
+lagrange_step_ring = over ℚ_algebra 5 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+against_sq_base : (x y : ℚ) → 𝟘 ≡ x * x * 𝟘 - nat 2 * (x * y) * 𝟘 + y * y * 𝟘
+against_sq_base = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+lagrange_base : (a : ℚ) → a ≡ a + 𝟘
+lagrange_base = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+sub_of_sum : (c d e f : ℚ) → c * d ≡ e * e + f → f ≡ c * d - e * e
+sub_of_sum = over ℚ_algebra 4 _ λ ρ. simp (reify, fold-// ρ) λ h. to_≡ (lin (of_≡ h) unfold follows in tt)
+
+sq_nonneg : (x : ℚ) → 𝟘 ≤ x * x
+sq_nonneg x = square_nonneg ℚ_algebra x
+
+sum_nonneg : (p q : ℚ) → 𝟘 ≤ p → 𝟘 ≤ q → 𝟘 ≤ p + q
+sum_nonneg = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h k. lin (h & k) unfold follows in tt
+
+zero_le : 𝟘 ≤ 𝟘
+zero_le = ≤_refl ℚ_algebra 𝟘
+
+le_add_right : (x y : ℚ) → 𝟘 ≤ y → x ≤ x + y
+le_add_right = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+-- ---- the two induction theorems
+
+-- The head term expands: Σ_j (x y_j - y x_j)^2 = x^2 Σ y_j^2 - 2 x y Σ x_j y_j + y^2 Σ x_j^2.
+pub against_sq :
+    (x y : ℚ) (xs ys : List ℚ) → length xs ≡ length ys
+    → against x y xs ys ≡ x * x * sqsum ys - nat 2 * (x * y) * dot xs ys + y * y * sqsum xs
+against_sq x y [] [] same = against_sq_base x y
+against_sq x y [] (y' ∷ ys) same = absurd (omega same)
+against_sq x y (x' ∷ xs) [] same = absurd (omega same)
+against_sq x y (x' ∷ xs) (y' ∷ ys) same =
+    rw (against_sq x y xs ys (omega same))
+       (against_sq_ring x y x' y' (sqsum ys) (dot xs ys) (sqsum xs))
+
+-- The Lagrange identity: (Σ a_i^2)(Σ b_i^2) = (Σ a_i b_i)^2 + Σ_{i<j} (a_i b_j - a_j b_i)^2.
+pub lagrange_identity :
+    (xs ys : List ℚ) → length xs ≡ length ys
+    → sqsum xs * sqsum ys ≡ dot xs ys * dot xs ys + lagrange xs ys
+lagrange_identity [] [] same = lagrange_base (𝟘 * 𝟘)
+lagrange_identity [] (y ∷ ys) same = absurd (omega same)
+lagrange_identity (x ∷ xs) [] same = absurd (omega same)
+lagrange_identity (x ∷ xs) (y ∷ ys) same =
+    let ih = lagrange_identity xs ys (omega same) in
+    let sq = against_sq x y xs ys (omega same) in
+    let sub = sub_of_sum (sqsum xs) (sqsum ys) (dot xs ys) (lagrange xs ys) ih in
+    rw (sq, sub) (lagrange_step_ring x y (sqsum xs) (sqsum ys) (dot xs ys))
+
+-- ---- Cauchy-Schwarz
+
+pub against_nonneg : (x y : ℚ) (xs ys : List ℚ) → 𝟘 ≤ against x y xs ys
+against_nonneg x y [] _ = zero_le
+against_nonneg x y (x' ∷ xs) (y' ∷ ys) =
+    sum_nonneg ((x * y' - y * x') * (x * y' - y * x')) (against x y xs ys)
+      (sq_nonneg (x * y' - y * x')) (against_nonneg x y xs ys)
+against_nonneg x y _ [] = zero_le
+
+pub lagrange_nonneg : (xs ys : List ℚ) → 𝟘 ≤ lagrange xs ys
+lagrange_nonneg [] _ = zero_le
+lagrange_nonneg (x ∷ xs) (y ∷ ys) =
+    sum_nonneg (lagrange xs ys) (against x y xs ys) (lagrange_nonneg xs ys) (against_nonneg x y xs ys)
+lagrange_nonneg _ [] = zero_le
+
+pub cauchy_schwarz_sq :
+    (xs ys : List ℚ) → length xs ≡ length ys
+    → dot xs ys * dot xs ys ≤ sqsum xs * sqsum ys
+cauchy_schwarz_sq xs ys same =
+    let id = lagrange_identity xs ys same in
+    let nn = lagrange_nonneg xs ys in
+    let d = dot xs ys * dot xs ys in
+    let step : d ≤ d + lagrange xs ys = le_add_right d (lagrange xs ys) nn in
+    rw id step
+

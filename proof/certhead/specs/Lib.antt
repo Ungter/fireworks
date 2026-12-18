@@ -1,0 +1,55 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The CertHead contract: the exact integer proxy dot and the certified selection rule.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleIntegers.Integer use pos, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
+from native.List use get_or, take, length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- |n| ≤ b
+abbrev pub AbsLe : ℕ → ℤ → Type 0
+AbsLe b n = neg_ℤ (pos b) ≤ℤ n × n ≤ℤ pos b
+
+-- The exact integer sum of products of two lists, paired from the front.
+abbrev pub dot_sum : List ℤ → List ℤ → ℤ
+dot_sum [] _ = pos 0
+dot_sum (x ∷ xs) (y ∷ ys) = x *ℤ y +ℤ dot_sum xs ys
+dot_sum _ [] = pos 0
+
+-- r is the dense argmax of z, with the lowest ID among ties.
+abbrev pub Argmax : List ℤ → ℕ → Type 0
+Argmax z r =
+    (r < length z)
+  × ((i : ℕ) → i < length z → get_or z i (pos 0) ≤ℤ get_or z r (pos 0))
+  × ((i : ℕ) → i < r → get_or z i (pos 0) <ℤ get_or z r (pos 0))
+
+-- ---- The certified selection rule
+
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌⊎◌
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ
+
+-- Row i survives the filter: it is not the seed, and its upper bound reaches the score.
+abbrev pub Survivor : List ℤ → ℤ → ℕ → ℕ → Bool
+Survivor upper score seed i = cond (eqb i seed) false (leb_ℤ score (get_or upper i (pos 0)))
+
+-- How many rows below `index` survive.
+abbrev pub Survivors : List ℤ → ℤ → ℕ → ℕ → ℕ
+Survivors upper score seed zero = 0
+Survivors upper score seed (suc j) = Survivors upper score seed j + cond (Survivor upper score seed j) 1 0
+
+-- j is among the rows the scan considers: the seed, or a survivor below index.
+abbrev pub InPick : List ℤ → ℤ → ℕ → ℕ → ℕ → Type 0
+InPick upper score seed index j =
+    (j ≡ seed) ⊎ (j < index × (Survivor upper score seed j ≡ true))
+
+-- best is the lowest-ID argmax of z over the rows considered so far.
+abbrev pub PickInv : List ℤ → List ℤ → ℕ → ℤ → ℕ → ℕ → Type 0
+PickInv z upper seed score index best =
+    InPick upper score seed index best
+  × ((j : ℕ) → InPick upper score seed index j → get_or z j (pos 0) ≤ℤ get_or z best (pos 0))
+  × ((j : ℕ) → InPick upper score seed index j → j < best → get_or z j (pos 0) <ℤ get_or z best (pos 0))
+
