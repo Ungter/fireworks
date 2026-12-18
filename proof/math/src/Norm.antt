@@ -9,7 +9,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌-◌ as ns
 from reals.Rational.Rat use nat, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use
     add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
-    //_nonneg, ℚ_algebra
+    //_nonneg, ≤_dec, total, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
@@ -502,3 +502,73 @@ root_sq_ge x hx hx52 =
     let small : nat 2 * root x * root_slack + root_slack * root_slack ≤ 1 // (2 ^ 2240) =
         lin ((gaproot ✕ rsn) & rs2 & rn) (reify atom) unfold follows in tt in
     lin (up' & small) (reify atom) unfold follows in tt
+
+-- from a lower bound on r^2 to one on r (for r >= 0)
+root_ge : (r : ℚ) → 𝟘 ≤ r → 1 // (2 ^ 300) ≤ r * r → 1 // (2 ^ 150) ≤ r
+root_ge r rn h =
+    elim (≤_dec (1 // (2 ^ 150)) r) [
+    | inl le ↦ le
+    | inr lt ↦
+        let rle : r ≤ 1 // (2 ^ 150) = total (1 // (2 ^ 150)) r lt in
+        let a1 : r * r ≤ 1 // (2 ^ 150) * r =
+            mul_mono ℚ_algebra r (1 // (2 ^ 150)) r rn rle in
+        let a1' : r * r ≤ r * (1 // (2 ^ 150)) =
+            subst (λ z. r * r ≤ z) (mul_comm (1 // (2 ^ 150)) r) a1 in
+        let a2 : r * (1 // (2 ^ 150)) ≤ (1 // (2 ^ 150)) * (1 // (2 ^ 150)) =
+            mul_mono ℚ_algebra r (1 // (2 ^ 150)) (1 // (2 ^ 150)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) rle in
+        let a3 : 1 // (2 ^ 150) * (1 // (2 ^ 150)) ≤ 1 // (2 ^ 300) =
+            lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let r2le : r * r ≤ 1 // (2 ^ 300) = ≤_trans (r * r) (r * (1 // (2 ^ 150))) (1 // (2 ^ 300))
+            a1' (≤_trans (r * (1 // (2 ^ 150))) ((1 // (2 ^ 150)) * (1 // (2 ^ 150))) (1 // (2 ^ 300)) a2 a3) in
+        let h' : 1 // (2 ^ 150) * (1 // (2 ^ 150)) ≤ r * r =
+            ≤_trans (1 // (2 ^ 150) * (1 // (2 ^ 150))) (1 // (2 ^ 300)) (r * r)
+                (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) h in
+        let le2 : 1 // (2 ^ 150) ≤ r = ≤_of_squares ℚ_algebra (1 // (2 ^ 150)) r rn h' in
+        absurd (lt le2) ]
+
+-- the rounded square root's square
+sqrt_dom : (x : ℚ) → 1 // (2 ^ 299) ≤ x → x ≤ nat (2 ^ 52) →
+    x * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1040) ≤
+      (fl binary64 (root_to_round x)) * (fl binary64 (root_to_round x))
+sqrt_dom x hx hx52 =
+    let xnn : 𝟘 ≤ x = lin (hx) (reify atom) unfold follows in tt in
+    let r2 : x - 1 // (2 ^ 2240) ≤ root x * root x = root_sq_ge x xnn hx52 in
+    let near = root_to_round_near x in
+    let rn : 𝟘 ≤ root x = root_nonneg x in
+    let rtr_nn : 𝟘 ≤ root_to_round x = ≤_trans 𝟘 (root x) (root_to_round x) rn near.0 in
+    let rtr_ge : root x ≤ root_to_round x = near.0 in
+    let rtr_le : root_to_round x ≤ root x + root_slack = near.1 in
+    let root_sq_low : 1 // (2 ^ 300) ≤ root x * root x = lin (r2 & hx) (reify atom) unfold follows in tt in
+    let root_ge150 : 1 // (2 ^ 150) ≤ root x = root_ge (root x) rn root_sq_low in
+    let sq = root_squares x xnn in
+    let r2x0 : root x * root x ≤ x = sq.0 in
+    let r2x : root x * root x ≤ nat (2 ^ 26) * nat (2 ^ 26) =
+        ≤_trans (root x * root x) (nat (2 ^ 52)) (nat (2 ^ 26) * nat (2 ^ 26))
+            (≤_trans (root x * root x) x (nat (2 ^ 52)) r2x0 hx52)
+            (lin (≤_refl ℚ_algebra (nat (2 ^ 52))) (reify atom) unfold follows in tt) in
+    let root_le26 : root x ≤ nat (2 ^ 26) =
+        ≤_of_squares ℚ_algebra (root x) (nat (2 ^ 26)) (//_nonneg (2 ^ 26) 1) r2x in
+    let rtr_le27 : root_to_round x ≤ nat (2 ^ 27) =
+        lin (rtr_le & root_le26) (reify atom) unfold follows in tt in
+    let r : ℚ = fl binary64 (root_to_round x) in
+    let err : abs (r - root_to_round x) ≤ u64 * abs (root_to_round x) + e064 =
+        fl_abs_error binary64 (root_to_round x) in
+    let absrtr : abs (root_to_round x) ≡ root_to_round x = abs_of_nonneg ℚ_algebra (root_to_round x) rtr_nn in
+    let err' : abs (r - root_to_round x) ≤ u64 * root_to_round x + e064 =
+        subst (λ z. abs (r - root_to_round x) ≤ u64 * z + e064) absrtr err in
+    let lo = root x * (𝟙 - u64) - e064 in
+    let one_m : 𝟘 ≤ 𝟙 - u64 = lin (u64_le_half & u64_nonneg) (reify atom) unfold follows in tt in
+    let r_ge_lo : lo ≤ r =
+        lin (err' & neg-≤-abs ℚ_algebra (r - root_to_round x) & rtr_ge & one_m & u64_nonneg) (reify atom) unfold follows in tt in
+    let lo_nn : 𝟘 ≤ lo = lin (root_ge150 & u64_le_half & u64_nonneg & e064_nonneg) (reify atom) unfold follows in tt in
+    let lo_sq : lo * lo ≤ r * r = mul_mono₂ ℚ_algebra lo r lo r lo_nn lo_nn r_ge_lo r_ge_lo in
+    let lo_low : x * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1040) ≤ lo * lo =
+        let usq : 𝟘 ≤ u64 * u64 = mul_nonneg u64 u64 u64_nonneg u64_nonneg in
+        let rsq_nn : 𝟘 ≤ root x * root x = mul_nonneg (root x) (root x) rn rn in
+        let gap1 : 𝟘 ≤ (𝟙 - u64) * (𝟙 - u64) - (𝟙 - 1 // (2 ^ 52)) = lin (u64_le_half & usq & u64_nonneg) (reify atom) unfold follows in tt in
+        let m52 : 𝟘 ≤ 𝟙 - 1 // (2 ^ 52) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let gapr : 𝟘 ≤ nat (2 ^ 26) - root x = lin (root_le26) (reify atom) unfold follows in tt in
+        let e0two : 𝟘 ≤ nat 2 * e064 = lin (e064_nonneg) (reify atom) unfold follows in tt in
+        let e0sq : 𝟘 ≤ e064 * e064 = mul_nonneg e064 e064 e064_nonneg e064_nonneg in
+        lin ((gap1 ✕ rsq_nn) & (m52 ✕ r2) & (gapr ✕ e0two) & (u64_nonneg ✕ rn ✕ e064_nonneg) & e0sq & (≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt in
+    ≤_trans (x * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1040)) (lo * lo) (r * r) lo_low lo_sq
