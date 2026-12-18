@@ -8,9 +8,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
 from native.Nat use le-max_left, le-max_right
 from reals.Rational.Rat use nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, ≤_trans, //_nonneg, ℚ_algebra
+from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, nat-add, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
-from reals.Solver.Linear use lin, of_≡, over, to_≡, ≤_refl, ◌&◌
+from reals.Solver.Linear use lin, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, ≤-abs, neg-≤-abs
 from reals.Solver.Poly use alike, follows
 from reals.Solver.RatSolve use fold-//, reify
@@ -18,7 +18,7 @@ from reals.Solver.Ring use ring
 from RattleIeee.Float use Format, binary32
 from RattleFloats.Value use fl, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 -- |x - y| <= e, as a pair of inequalities
 abbrev pub close : ℚ → ℚ → ℚ → Type 0
@@ -438,3 +438,76 @@ bound_le_closed (node l r) =
     let b4 : ((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0 ≤ closed (node l r) =
         rw expand (≤_trans coefForm midForm (closed (node l r)) b2 b3) in
     ≤_trans (bound (node l r)) (((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0) (closed (node l r)) with_u b4
+
+-- ---- the contract's gamma form
+
+zero_le_nat : (k : ℕ) → 𝟘 ≤ nat k
+zero_le_nat k = nat_mono zero k (omega)
+
+suc_ring : (a c : ℚ) → (a + 𝟙) * c ≡ a * c + c
+suc_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+sub_zero_ring : (x : ℚ) → x - 𝟘 ≡ x
+sub_zero_ring = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+one_mul_ring : (x : ℚ) → 𝟙 * x ≡ x
+one_mul_ring = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+nat_suc_ring : (k : ℕ) (c : ℚ) → nat (suc k) * c ≡ nat k * c + c
+nat_suc_ring k c =
+    let e0 : suc k ≡ nadd k (suc zero) = omega in
+    let e1 : nat (suc k) ≡ nat k + 𝟙 = ap nat e0 ∙ nat-add k (suc zero) in
+    let eq : nat (suc k) * c ≡ (nat k + 𝟙) * c = ap (λ z. z * c) e1 in
+    eq ∙ suc_ring (nat k) c
+
+zero_mul_ring : (x : ℚ) → 𝟘 * x ≡ 𝟘
+zero_mul_ring = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+nat_zero : nat zero ≡ 𝟘
+nat_zero = refl
+
+gamma_ring : (q t : ℚ) → q * (𝟙 - t) - (𝟙 - t) ≡ (q - 𝟙) * (𝟙 - t)
+gamma_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+sub_one_ring : (t : ℚ) → 𝟙 - (𝟙 - t) ≡ t
+sub_one_ring = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+lt_of_add_right : (a b c : ℚ) → a + b < c → 𝟘 ≤ b → a < c
+lt_of_add_right = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h k g. refute (of_< h & k & g) unfold follows in tt
+
+Q_bernoulli_step : (q t u1 : ℚ) → q * (𝟙 - t) ≤ 𝟙 → 𝟘 ≤ u1 * t * q → 𝟘 ≤ u1 * u1 * q →
+    ((𝟙 + u1) * q) * (𝟙 - (t + u1)) ≤ 𝟙
+Q_bernoulli_step = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h k g. lin (h & k & g) unfold follows in tt
+
+-- (1+u)^k * (1 - k u) <= 1 for k u < 1
+Q_bernoulli : (k : ℕ) → nat k * u < 𝟙 → Q k * (𝟙 - nat k * u) ≤ 𝟙
+Q_bernoulli zero h =
+    let e : nat zero * u ≡ 𝟘 = ap (λ z. z * u) nat_zero ∙ zero_mul_ring u in
+    let eq1 : Q zero * (𝟙 - nat zero * u) ≡ Q zero * (𝟙 - 𝟘) = ap (λ z. Q zero * (𝟙 - z)) e in
+    let eq2 : Q zero * (𝟙 - 𝟘) ≡ 𝟙 = one_mul_ring (𝟙 - 𝟘) ∙ sub_zero_ring 𝟙 in
+    ≤_of_≡ ℚ_algebra (Q zero * (𝟙 - nat zero * u)) 𝟙 (eq1 ∙ eq2)
+Q_bernoulli (suc k) h =
+    let e_nat : nat (suc k) * u ≡ nat k * u + u = nat_suc_ring k u in
+    let h' : nat k * u + u < 𝟙 = subst (λ z. z < 𝟙) e_nat h in
+    let hk : nat k * u < 𝟙 = lt_of_add_right (nat k * u) u 𝟙 h' u_nonneg in
+    let ih = Q_bernoulli k hk in
+    let qk : 𝟙 ≤ Q k = Q_one k in
+    let q0 : 𝟘 ≤ Q k = ≤_trans 𝟘 𝟙 (Q k) zero-le-one qk in
+    let t0 : 𝟘 ≤ nat k * u = mul_nonneg (nat k) u (zero_le_nat k) u_nonneg in
+    let h_utq : 𝟘 ≤ u * (nat k * u) * Q k =
+        mul_nonneg (u * (nat k * u)) (Q k)
+          (mul_nonneg u (nat k * u) u_nonneg t0) q0 in
+    let h_uuq : 𝟘 ≤ u * u * Q k = mul_nonneg (u * u) (Q k) (mul_nonneg u u u_nonneg u_nonneg) q0 in
+    let step : ((𝟙 + u) * Q k) * (𝟙 - (nat k * u + u)) ≤ 𝟙 =
+        Q_bernoulli_step (Q k) (nat k * u) u ih h_utq h_uuq in
+    subst⁻¹ (λ z. Q (suc k) * (𝟙 - z) ≤ 𝟙) e_nat step
+
+-- (Q k - 1) * (1 - k u) <= k u  for k u < 1
+Q_gamma_mul : (k : ℕ) → nat k * u < 𝟙 → (Q k - 𝟙) * (𝟙 - nat k * u) ≤ nat k * u
+Q_gamma_mul k h =
+    let b = Q_bernoulli k h in
+    let b' : Q k * (𝟙 - nat k * u) - (𝟙 - nat k * u) ≤ 𝟙 - (𝟙 - nat k * u) =
+        sub_le_sub (Q k * (𝟙 - nat k * u)) 𝟙 (𝟙 - nat k * u) b in
+    let b2 : Q k * (𝟙 - nat k * u) - (𝟙 - nat k * u) ≤ nat k * u =
+        subst (λ z. Q k * (𝟙 - nat k * u) - (𝟙 - nat k * u) ≤ z) (sub_one_ring (nat k * u)) b' in
+    rw (sym (gamma_ring (Q k) (nat k * u))) b2
