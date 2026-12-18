@@ -6,19 +6,21 @@
 -- the contract's slack (rounded). The stored norm dominates the true norm.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌-◌ as nsub, ◌*◌ as nmul, ◌≤◌ as nle
-from reals.Rational.Rat use nat, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.Rat use nat, abs, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use
     add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
-    //_nonneg, ≤_dec, total, ℚ_algebra
+    //_nonneg, ≤_dec, total, ≤_antisymm, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-mul
 from reals.Solver.RatSolve use fold-//
-from RattleIeee.Float use Format, binary64
-from RattleFloats.Value use fl, root, root_to_round, underflow_error, unit_error
-from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
-from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near
+from RattleIeee.Float use Format, binary64, low
+from RattleFloats.Value use fl, grid_of, root, root_to_round, underflow_error, unit_error
+from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg, fl_of_nonneg, grid_of-//
+from RattleFloats.Grid use grid
+
+from RattleFloats.Proofs.Sqrt use root_nonneg, root_squares, root_to_round_near, root_to_round-zero
 from RattleFloats.Ordered use root_slack
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
@@ -572,3 +574,145 @@ sqrt_dom x hx hx52 =
         let e0sq : 𝟘 ≤ e064 * e064 = mul_nonneg e064 e064 e064_nonneg e064_nonneg in
         lin ((gap1 ✕ rsq_nn) & (m52 ✕ r2) & (gapr ✕ e0two) & (u64_nonneg ✕ rn ✕ e064_nonneg) & e0sq & (≤_refl ℚ_algebra 𝟘)) (reify atom) unfold follows in tt in
     ≤_trans (x * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1040)) (lo * lo) (r * r) lo_low lo_sq
+
+-- ---- the stored norm dominates the true norm
+
+fl_zero : (f : Format) → fl f 𝟘 ≡ 𝟘
+unfolding fl
+fl_zero f =
+    let n0 : neg 𝟘 ≡ 𝟘 = lin (ℚ_algebra.add-neg 𝟘) (reify atom) unfold follows in tt in
+    let e : fl f 𝟘 ≡ grid_of f 𝟘 // (2 ^ low f) - grid_of f 𝟘 // (2 ^ low f) =
+        ap (λ z. grid_of f 𝟘 // (2 ^ low f) - grid_of f z // (2 ^ low f)) n0 in
+    e ∙ ring (reify atom) (unfold alike in tt)
+
+sqsum_zero_acc : (xs : List ℚ) → sqsum xs ≡ 𝟘 → normAcc 𝟘 xs ≡ 𝟘
+sqsum_zero_acc [] h = refl
+sqsum_zero_acc (a ∷ rest) h =
+    let S_nn : 𝟘 ≤ sqsum rest = sqsum_nonneg rest in
+    let a2_le : a * a ≤ 𝟘 = subst (λ z. a * a ≤ z) h (le_add_right (a * a) (sqsum rest) S_nn) in
+    let a2_eq : a * a ≡ 𝟘 = ≤_antisymm (a * a) 𝟘 a2_le (square_nonneg ℚ_algebra a) in
+    let s1 : sqsum rest ≤ sqsum rest + a * a = le_add_right (sqsum rest) (a * a) (square_nonneg ℚ_algebra a) in
+    let s2 : sqsum rest + a * a ≡ 𝟘 = add_comm (sqsum rest) (a * a) ∙ h in
+    let S_le : sqsum rest ≤ 𝟘 = subst (λ z. sqsum rest ≤ z) s2 s1 in
+    let S_eq : sqsum rest ≡ 𝟘 = ≤_antisymm (sqsum rest) 𝟘 S_le S_nn in
+    let ih : normAcc 𝟘 rest ≡ 𝟘 = sqsum_zero_acc rest S_eq in
+    let f1 : fl binary64 (a * a) ≡ 𝟘 = ap (fl binary64) a2_eq ∙ fl_zero binary64 in
+    let step0 : 𝟘 + fl binary64 (a * a) ≡ 𝟘 = ap (λ z. 𝟘 + z) f1 ∙ ring (reify atom) (unfold alike in tt) in
+    let step : accStep 𝟘 a ≡ 𝟘 = ap (λ z. fl binary64 z) step0 ∙ fl_zero binary64 in
+    subst (λ z. normAcc z rest ≡ 𝟘) (sym step) ih
+
+normVal_zero : (xs : List ℚ) → sqsum xs ≡ 𝟘 → normVal xs ≡ 𝟘
+normVal_zero xs h =
+    let acc0 : normAcc 𝟘 xs ≡ 𝟘 = sqsum_zero_acc xs h in
+    let r0 : fl binary64 (root_to_round (normAcc 𝟘 xs)) ≡ 𝟘 =
+        ap (λ z. fl binary64 (root_to_round z)) acc0 ∙ ap (fl binary64) root_to_round-zero ∙ fl_zero binary64 in
+    let s0 : 𝟘 * slack ≡ 𝟘 = zero_mul_ring slack in
+    ap (λ z. fl binary64 (z * slack)) r0 ∙ ap (λ z. fl binary64 z) s0 ∙ fl_zero binary64
+
+pub norm_dominates : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs →
+    sqsum xs ≤ normVal xs * normVal xs
+norm_dominates xs hlen ok =
+    elim (≤_dec (sqsum xs) 𝟘) [
+    | inl S_le0 ↦
+        let S_nn : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
+        let S_eq : sqsum xs ≡ 𝟘 = ≤_antisymm (sqsum xs) 𝟘 S_le0 S_nn in
+        let N0 : normVal xs ≡ 𝟘 = normVal_zero xs S_eq in
+        let z : 𝟘 ≤ 𝟘 * 𝟘 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        subst (λ z. sqsum xs ≤ z * z) (sym N0) (subst (λ z. z ≤ 𝟘 * 𝟘) (sym S_eq) z)
+    | inr S_pos ↦
+        let S_nn : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
+        let L2sq : L2 * L2 ≤ sqsum xs = sqsum_pos_ge xs B2 ok S_pos in
+        let L2low : 1 // (2 ^ 298) ≤ L2 * L2 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let S298 : 1 // (2 ^ 298) ≤ sqsum xs = ≤_trans (1 // (2 ^ 298)) (L2 * L2) (sqsum xs) L2low L2sq in
+        let low : sqsum xs * (𝟙 - 1 // (2 ^ 38)) - 1 // (2 ^ 1000) ≤ normAcc 𝟘 xs = acc_low xs hlen ok in
+        let acc_ge : 1 // (2 ^ 299) ≤ normAcc 𝟘 xs = lin (low & S298) (reify atom) unfold follows in tt in
+        let up : normAcc 𝟘 xs ≤ nat 3 * sqsum xs + nat 2 * C64 xs = acc_crude xs hlen ok in
+        let s50 : sqsum xs ≤ nat (2 ^ 50) = sqsum_le50 xs hlen ok in
+        let cle : C64 xs ≤ 1 // (2 ^ 1060) = C64_le xs hlen in
+        let acc_le : normAcc 𝟘 xs ≤ nat (2 ^ 52) = lin (up & s50 & cle) (reify atom) unfold follows in tt in
+        let acc_nn : 𝟘 ≤ normAcc 𝟘 xs = lin (acc_ge) (reify atom) unfold follows in tt in
+        let sq : normAcc 𝟘 xs * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1040) ≤
+                (fl binary64 (root_to_round (normAcc 𝟘 xs))) * (fl binary64 (root_to_round (normAcc 𝟘 xs))) =
+            sqrt_dom (normAcc 𝟘 xs) acc_ge acc_le in
+        let r : ℚ = fl binary64 (root_to_round (normAcc 𝟘 xs)) in
+        let rtr_nn : 𝟘 ≤ root_to_round (normAcc 𝟘 xs) =
+            ≤_trans 𝟘 (root (normAcc 𝟘 xs)) (root_to_round (normAcc 𝟘 xs))
+                (root_nonneg (normAcc 𝟘 xs)) (root_to_round_near (normAcc 𝟘 xs)).0 in
+        let rn : 𝟘 ≤ r = fl_nonneg binary64 (root_to_round (normAcc 𝟘 xs)) rtr_nn in
+        let r_lo : 1 // (2 ^ 150) ≤ r = root_ge r rn (lin (sq & acc_ge) (reify atom) unfold follows in tt) in
+        let sqr = root_squares (normAcc 𝟘 xs) acc_nn in
+        let root_le26 : root (normAcc 𝟘 xs) ≤ nat (2 ^ 26) =
+            ≤_of_squares ℚ_algebra (root (normAcc 𝟘 xs)) (nat (2 ^ 26)) (//_nonneg (2 ^ 26) 1)
+                (≤_trans (root (normAcc 𝟘 xs) * root (normAcc 𝟘 xs)) (normAcc 𝟘 xs) (nat (2 ^ 26) * nat (2 ^ 26))
+                    sqr.0
+                    (≤_trans (normAcc 𝟘 xs) (nat (2 ^ 52)) (nat (2 ^ 26) * nat (2 ^ 26)) acc_le
+                        (lin (≤_refl ℚ_algebra (nat (2 ^ 52))) (reify atom) unfold follows in tt))) in
+        let rsn : 𝟘 ≤ root_slack = //_nonneg 1 (2 ^ 2271) in
+        let sum_nn : 𝟘 ≤ root (normAcc 𝟘 xs) + root_slack = lin (root_nonneg (normAcc 𝟘 xs) & rsn) (reify atom) unfold follows in tt in
+        let sum_le : root (normAcc 𝟘 xs) + root_slack ≤ nat (2 ^ 27) = lin (root_le26 & rsn) (reify atom) unfold follows in tt in
+        let sq_le : (root (normAcc 𝟘 xs) + root_slack) * (root (normAcc 𝟘 xs) + root_slack) ≤ nat (2 ^ 27) * nat (2 ^ 27) =
+            mul_mono₂ ℚ_algebra _ _ _ _ sum_nn sum_nn sum_le sum_le in
+        let rtr_le27 : root_to_round (normAcc 𝟘 xs) ≤ nat (2 ^ 27) =
+            lin ((root_to_round_near (normAcc 𝟘 xs)).1 & root_le26 & rsn) (reify atom) unfold follows in tt in
+        let errR : abs (r - root_to_round (normAcc 𝟘 xs)) ≤ u64 * root_to_round (normAcc 𝟘 xs) + e064 =
+            subst (λ z. abs (r - root_to_round (normAcc 𝟘 xs)) ≤ u64 * z + e064)
+                (abs_of_nonneg ℚ_algebra (root_to_round (normAcc 𝟘 xs)) rtr_nn)
+                (fl_abs_error binary64 (root_to_round (normAcc 𝟘 xs))) in
+        let r_le : r ≤ nat (2 ^ 28) =
+            lin (errR & ≤-abs ℚ_algebra (r - root_to_round (normAcc 𝟘 xs)) & rtr_le27 & rtr_nn & u64_le_half & u64_nonneg)
+                (reify atom) unfold follows in tt in
+        let slack_nn : 𝟘 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let slack_le2 : slack ≤ nat 2 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let rsl_nn : 𝟘 ≤ r * slack = mul_nonneg r slack rn slack_nn in
+        let errN : abs (normVal xs - r * slack) ≤ u64 * (r * slack) + e064 =
+            subst (λ z. abs (normVal xs - r * slack) ≤ u64 * z + e064)
+                (abs_of_nonneg ℚ_algebra (r * slack) rsl_nn)
+                (fl_abs_error binary64 (r * slack)) in
+        let lo2 : ℚ = r * slack * (𝟙 - u64) - e064 in
+        let N_ge : lo2 ≤ normVal xs =
+            lin (errN & neg-≤-abs ℚ_algebra (normVal xs - r * slack)) (reify atom) unfold follows in tt in
+        let lo2_nn : 𝟘 ≤ lo2 = lin (r_lo & slack_nn & u64_le_half & u64_nonneg & e064_nonneg) (reify atom) unfold follows in tt in
+        let N_sq : lo2 * lo2 ≤ normVal xs * normVal xs =
+            mul_mono₂ ℚ_algebra lo2 (normVal xs) lo2 (normVal xs) lo2_nn lo2_nn N_ge N_ge in
+        let usq : 𝟘 ≤ u64 * u64 = mul_nonneg u64 u64 u64_nonneg u64_nonneg in
+        let g1 : 𝟘 ≤ (𝟙 - u64) * (𝟙 - u64) - (𝟙 - 1 // (2 ^ 52)) = lin (u64_le_half & usq & u64_nonneg) (reify atom) unfold follows in tt in
+        let rsl2 : 𝟘 ≤ (r * slack) * (r * slack) = mul_nonneg (r * slack) (r * slack) rsl_nn rsl_nn in
+        let gapr28 : 𝟘 ≤ nat (2 ^ 28) - r = lin (r_le) (reify atom) unfold follows in tt in
+        let gapsl : 𝟘 ≤ nat 2 - slack = lin (slack_le2) (reify atom) unfold follows in tt in
+        let e0sq : 𝟘 ≤ e064 * e064 = mul_nonneg e064 e064 e064_nonneg e064_nonneg in
+        let stepA : r * slack * (r * slack) * (𝟙 - 1 // (2 ^ 52)) - 1 // (2 ^ 1044) ≤ lo2 * lo2 =
+            lin ((g1 ✕ rsl2) & (gapr28 ✕ (slack_nn ✕ e064_nonneg)) & (gapsl ✕ e064_nonneg)
+                  & (u64_nonneg ✕ rsl_nn ✕ e064_nonneg) & e0sq & rsl2 & rsl_nn & e064_nonneg)
+                (reify atom) unfold follows in tt in
+        let gA : 𝟘 ≤ 𝟙 - 1 // (2 ^ 52) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let two_nn : 𝟘 ≤ nat 2 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let gB : 𝟘 ≤ (𝟙 - 1 // (2 ^ 52)) * (𝟙 - 1 // (2 ^ 52)) - (𝟙 - 1 // (2 ^ 51)) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let slsq_le4 : slack * slack ≤ nat 4 = lin ((gapsl ✕ slack_nn) & (gapsl ✕ two_nn)) (reify atom) unfold follows in tt in
+        let num1 : 𝟘 ≤ 1 // (2 ^ 1040) * (𝟙 - 1 // (2 ^ 52)) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let stepB : normAcc 𝟘 xs * (𝟙 - 1 // (2 ^ 51)) * (slack * slack) - 1 // (2 ^ 1037) ≤ lo2 * lo2 =
+            lin (stepA & (((slack_nn ✕ slack_nn) ✕ gA) ✕ sq) & (num1 ✕ slsq_le4)
+                  & ((gB ✕ acc_nn) ✕ (slack_nn ✕ slack_nn)))
+                (reify atom) unfold follows in tt in
+        let slack_sq : 𝟙 + nat 2 * (1 // (10 ^ 10)) ≤ slack * slack =
+            lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let g51 : 𝟘 ≤ 𝟙 - 1 // (2 ^ 51) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let acc51_nn : 𝟘 ≤ normAcc 𝟘 xs * (𝟙 - 1 // (2 ^ 51)) = mul_nonneg _ _ acc_nn g51 in
+        let num2 : 𝟘 ≤ (𝟙 - 1 // (2 ^ 51)) * (𝟙 + nat 2 * (1 // (10 ^ 10))) - (𝟙 + 1 // (10 ^ 10)) =
+            lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let stepC : normAcc 𝟘 xs * (𝟙 + 1 // (10 ^ 10)) - 1 // (2 ^ 1037) ≤ lo2 * lo2 =
+            lin (stepB & (acc51_nn ✕ slack_sq) & (num2 ✕ acc_nn)) (reify atom) unfold follows in tt in
+        let num3 : 𝟘 ≤ 𝟙 + 1 // (10 ^ 10) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let low' : (sqsum xs * (𝟙 - 1 // (2 ^ 38)) - 1 // (2 ^ 1000)) * (𝟙 + 1 // (10 ^ 10))
+                ≤ normAcc 𝟘 xs * (𝟙 + 1 // (10 ^ 10)) =
+            mul_mono ℚ_algebra _ _ (𝟙 + 1 // (10 ^ 10)) num3 low in
+        let num4 : 𝟘 ≤ (𝟙 - 1 // (2 ^ 38)) * (𝟙 + 1 // (10 ^ 10)) - (𝟙 + 5 // (10 ^ 11)) =
+            lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let num5 : 1 // (2 ^ 1000) * (𝟙 + 1 // (10 ^ 10)) ≤ 1 // (2 ^ 999) =
+            lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let stepD : sqsum xs * (𝟙 + 5 // (10 ^ 11)) - 1 // (2 ^ 999) ≤ lo2 * lo2 =
+            lin (stepC & low' & (num4 ✕ S_nn) & num5) (reify atom) unfold follows in tt in
+        let num6 : 𝟘 ≤ sqsum xs * (5 // (10 ^ 11)) - 1 // (2 ^ 999) =
+            lin (S298) (reify atom) unfold follows in tt in
+        let stepE : sqsum xs ≤ lo2 * lo2 = lin (stepD & num6) (reify atom) unfold follows in tt in
+        ≤_trans (sqsum xs) (lo2 * lo2) (normVal xs * normVal xs) stepE N_sq ]
+
