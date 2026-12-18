@@ -5,9 +5,11 @@
 --   |eval t - exact t| <= ((1+u)^depth t - 1) * mag t + (2^depth t - 1) * (1+u)^depth t * e0
 -- where u is binary32's unit roundoff (2^-24) and e0 its underflow error (2^-150).
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
+from native.Nat use le-max_left, le-max_right
 from reals.Rational.Rat use nat, neg, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul_nonneg, ≤_trans, //_nonneg, ℚ_algebra
+from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, ≤_trans, //_nonneg, ℚ_algebra
+from RattleFloats.Proofs.Weights use zero-le-one
 from reals.Solver.Linear use lin, of_≡, over, to_≡, ≤_refl, ◌&◌
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, ≤-abs, neg-≤-abs
 from reals.Solver.Poly use alike, follows
@@ -16,7 +18,7 @@ from reals.Solver.Ring use ring
 from RattleIeee.Float use Format, binary32
 from RattleFloats.Value use fl, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error
-from std.Path use refl, sym, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- |x - y| <= e, as a pair of inequalities
 abbrev pub close : ℚ → ℚ → ℚ → Type 0
@@ -205,3 +207,234 @@ tree_node l r hl hr =
 pub tree_error : (t : ETree) → close (bound t) (eval t) (exact t)
 tree_error (leaf p) = tree_leaf p
 tree_error (node l r) = tree_node l r (tree_error l) (tree_error r)
+
+-- ---- the closed form
+
+-- (1 + u)^k
+abbrev pub Q : ℕ → ℚ
+Q zero = 𝟙
+Q (suc k) = (𝟙 + u) * Q k
+
+-- 2^k
+abbrev pub P : ℕ → ℚ
+P zero = 𝟙
+P (suc k) = nat 2 * P k
+
+-- ((1+u)^depth - 1) * mag + (2^depth - 1) * (1+u)^depth * e0
+abbrev pub closed : ETree → ℚ
+closed t = (Q (depth t) - 𝟙) * mag t + (P (depth t) - 𝟙) * Q (depth t) * e0
+
+mul_comm_ring : (x y : ℚ) → x * y ≡ y * x
+mul_comm_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+one_le_add_u : 𝟙 ≤ 𝟙 + u
+one_le_add_u = le_add_right 𝟙 u u_nonneg
+
+mul_le_mul : (a b c d : ℚ) → 𝟘 ≤ a → a ≤ b → 𝟘 ≤ c → c ≤ d → a * c ≤ b * d
+mul_le_mul a b c d ha hb hc hd =
+    let s1 : a * c ≤ b * c = rw (mul_comm_ring a c, mul_comm_ring b c) (mul_le_of_nonneg c a b hc hb) in
+    let hb0 : 𝟘 ≤ b = ≤_trans 𝟘 a b ha hb in
+    let s2 : b * c ≤ b * d = mul_le_of_nonneg b c d hb0 hd in
+    ≤_trans (a * c) (b * c) (b * d) s1 s2
+
+nat2_split : (p : ℚ) → p + p ≡ nat 2 * p
+nat2_split = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+one_le_nat2 : 𝟙 ≤ nat 2
+one_le_nat2 = rw (sym (ap (λ z. 𝟙 ≤ z) (nat2_split 𝟙 ∙ mul-one (nat 2)))) (le_add_right 𝟙 𝟙 zero-le-one)
+
+one_eq_mul : 𝟙 * 𝟙 ≡ 𝟙
+one_eq_mul = mul-one 𝟙
+
+Q_one : (k : ℕ) → 𝟙 ≤ Q k
+Q_one zero = ≤_refl ℚ_algebra 𝟙
+Q_one (suc k) =
+    let m : 𝟙 * 𝟙 ≤ (𝟙 + u) * Q k =
+        mul_le_mul 𝟙 (𝟙 + u) 𝟙 (Q k) zero-le-one one_le_add_u zero-le-one (Q_one k) in
+    let e : 𝟙 * 𝟙 ≡ 𝟙 = one_eq_mul in
+    rw (ap (λ z. z ≤ (𝟙 + u) * Q k) (sym e)) m
+
+Q_le_suc : (k : ℕ) → Q k ≤ Q (suc k)
+Q_le_suc k =
+    let qk : 𝟘 ≤ Q k = ≤_trans 𝟘 𝟙 (Q k) zero-le-one (Q_one k) in
+    let nn : 𝟘 ≤ u * Q k = mul_nonneg u (Q k) u_nonneg qk in
+    let step : Q k ≤ Q k + u * Q k = le_add_right (Q k) (u * Q k) nn in
+    rw (ap (λ z. Q k ≤ z) (grow_ring u (Q k))) step
+
+Q_mono_add : (a k : ℕ) → Q a ≤ Q (nadd a k)
+Q_mono_add a zero = let e : nadd a zero ≡ a = omega in rw e (≤_refl ℚ_algebra (Q a))
+Q_mono_add a (suc k) =
+    let e : nadd a (suc k) ≡ suc (nadd a k) = omega in
+    rw e (≤_trans (Q a) (Q (nadd a k)) (Q (suc (nadd a k))) (Q_mono_add a k) (Q_le_suc (nadd a k)))
+
+Q_mono : (a b : ℕ) → nle a b → Q a ≤ Q b
+Q_mono a b h =
+    let e : nadd a (nsub b a) ≡ b = omega in
+    rw (sym e) (Q_mono_add a (nsub b a))
+
+P_one : (k : ℕ) → 𝟙 ≤ P k
+P_one zero = ≤_refl ℚ_algebra 𝟙
+P_one (suc k) =
+    let m : 𝟙 * 𝟙 ≤ nat 2 * P k = mul_le_mul 𝟙 (nat 2) 𝟙 (P k) zero-le-one one_le_nat2 zero-le-one (P_one k) in
+    rw (ap (λ z. z ≤ nat 2 * P k) (sym one_eq_mul)) m
+
+P_le_suc : (k : ℕ) → P k ≤ P (suc k)
+P_le_suc k =
+    let pk : 𝟘 ≤ P k = ≤_trans 𝟘 𝟙 (P k) zero-le-one (P_one k) in
+    let step : P k ≤ P k + P k = le_add_right (P k) (P k) pk in
+    rw (sym (ap (λ z. P k ≤ z) (nat2_split (P k)))) step
+
+P_mono_add : (a k : ℕ) → P a ≤ P (nadd a k)
+P_mono_add a zero = let e : nadd a zero ≡ a = omega in rw e (≤_refl ℚ_algebra (P a))
+P_mono_add a (suc k) =
+    let e : nadd a (suc k) ≡ suc (nadd a k) = omega in
+    rw e (≤_trans (P a) (P (nadd a k)) (P (suc (nadd a k))) (P_mono_add a k) (P_le_suc (nadd a k)))
+
+P_mono : (a b : ℕ) → nle a b → P a ≤ P b
+P_mono a b h =
+    let e : nadd a (nsub b a) ≡ b = omega in
+    rw (sym e) (P_mono_add a (nsub b a))
+
+sub_le_sub : (x y e : ℚ) → x ≤ y → x - e ≤ y - e
+sub_le_sub = over ℚ_algebra 3 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+-- the mag coefficient: (1+u)(Q dl - 1) + u <= Q d - 1 when suc dl <= d
+Q_coeff_ring : (c q : ℚ) → (𝟙 + c) * (q - 𝟙) + c ≡ (𝟙 + c) * q - 𝟙
+Q_coeff_ring = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+Q_coeff : (dl d : ℕ) → nle (suc dl) d → (𝟙 + u) * (Q dl - 𝟙) + u ≤ Q d - 𝟙
+Q_coeff dl d h =
+    let m : Q (suc dl) ≤ Q d = Q_mono (suc dl) d h in
+    let s : Q (suc dl) - 𝟙 ≤ Q d - 𝟙 = sub_le_sub (Q (suc dl)) (Q d) 𝟙 m in
+    rw (Q_coeff_ring u (Q dl)) s
+
+-- the e0 coefficient: two scaled children plus one stay under the parent's coefficient
+Qe_glue : (p qm : ℚ) → 𝟙 ≤ (𝟙 + u) * qm →
+    ((𝟙 + u) * (p - 𝟙)) * qm + ((𝟙 + u) * (p - 𝟙)) * qm + 𝟙 ≤ (nat 2 * p - 𝟙) * ((𝟙 + u) * qm)
+Qe_glue = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+Qe_coeff : (m dl dr : ℕ) → nle dl m → nle dr m →
+    (𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙 ≤ (P (suc m) - 𝟙) * Q (suc m)
+Qe_coeff m dl dr hdl hdr =
+    let h1u : 𝟘 ≤ 𝟙 + u = ≤_trans 𝟘 𝟙 (𝟙 + u) zero-le-one one_le_add_u in
+    let sl : ((𝟙 + u) * (P dl - 𝟙)) * Q dl ≤ ((𝟙 + u) * (P m - 𝟙)) * Q m =
+        mul_le_mul ((𝟙 + u) * (P dl - 𝟙)) ((𝟙 + u) * (P m - 𝟙)) (Q dl) (Q m)
+          (mul_nonneg (𝟙 + u) (P dl - 𝟙) h1u (sub_nonneg 𝟙 (P dl) (P_one dl)))
+          (mul_le_of_nonneg (𝟙 + u) (P dl - 𝟙) (P m - 𝟙) h1u (sub_le_sub (P dl) (P m) 𝟙 (P_mono dl m hdl)))
+          (≤_trans 𝟘 𝟙 (Q dl) zero-le-one (Q_one dl)) (Q_mono dl m hdl) in
+    let sr : ((𝟙 + u) * (P dr - 𝟙)) * Q dr ≤ ((𝟙 + u) * (P m - 𝟙)) * Q m =
+        mul_le_mul ((𝟙 + u) * (P dr - 𝟙)) ((𝟙 + u) * (P m - 𝟙)) (Q dr) (Q m)
+          (mul_nonneg (𝟙 + u) (P dr - 𝟙) h1u (sub_nonneg 𝟙 (P dr) (P_one dr)))
+          (mul_le_of_nonneg (𝟙 + u) (P dr - 𝟙) (P m - 𝟙) h1u (sub_le_sub (P dr) (P m) 𝟙 (P_mono dr m hdr)))
+          (≤_trans 𝟘 𝟙 (Q dr) zero-le-one (Q_one dr)) (Q_mono dr m hdr) in
+    let summed : ((𝟙 + u) * (P dl - 𝟙)) * Q dl + ((𝟙 + u) * (P dr - 𝟙)) * Q dr
+        ≤ ((𝟙 + u) * (P m - 𝟙)) * Q m + ((𝟙 + u) * (P m - 𝟙)) * Q m =
+        sum_le _ _ _ _ sl sr in
+    let with_one : (((𝟙 + u) * (P dl - 𝟙)) * Q dl + ((𝟙 + u) * (P dr - 𝟙)) * Q dr) + 𝟙
+        ≤ (((𝟙 + u) * (P m - 𝟙)) * Q m + ((𝟙 + u) * (P m - 𝟙)) * Q m) + 𝟙 =
+        add_mono _ _ 𝟙 summed in
+    let glue : (((𝟙 + u) * (P m - 𝟙)) * Q m + ((𝟙 + u) * (P m - 𝟙)) * Q m) + 𝟙
+        ≤ (P (suc m) - 𝟙) * Q (suc m) = Qe_glue (P m) (Q m) (Q_one (suc m)) in
+    ≤_trans _ _ _ with_one glue
+
+-- ---- the closed-form bound
+
+add_nonneg : (x y : ℚ) → 𝟘 ≤ x → 𝟘 ≤ y → 𝟘 ≤ x + y
+add_nonneg = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h k. lin (h & k) unfold follows in tt
+
+mag_nonneg : (t : ETree) → 𝟘 ≤ mag t
+mag_nonneg (leaf p) = abs_nonneg ℚ_algebra p
+mag_nonneg (node l r) = add_nonneg (mag l) (mag r) (mag_nonneg l) (mag_nonneg r)
+
+nat2_eq : nat 2 ≡ 𝟙 + 𝟙
+nat2_eq = sym (nat2_split 𝟙 ∙ mul-one (nat 2))
+
+-- the leaf of the closed form is exactly the leaf bound
+leaf_ring : (a : ℚ)
+    → u * a + (𝟙 + u) * e0 ≡ ((𝟙 + u) - 𝟙) * a + ((𝟙 + 𝟙) - 𝟙) * (𝟙 + u) * e0
+leaf_ring = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+leaf_closed : (a : ℚ) → u * a + (𝟙 + u) * e0 ≤ (Q 1 - 𝟙) * a + (P 1 - 𝟙) * Q 1 * e0
+leaf_closed a =
+    let e1 : Q 1 ≡ 𝟙 + u = mul-one (𝟙 + u) in
+    let e2 : P 1 ≡ nat 2 = mul-one (nat 2) in
+    let e3 : P 1 ≡ 𝟙 + 𝟙 = e2 ∙ nat2_eq in
+    let eq : u * a + (𝟙 + u) * e0 ≡ (Q 1 - 𝟙) * a + (P 1 - 𝟙) * Q 1 * e0 =
+        rw (e1, e3) (leaf_ring a) in
+    rw (sym eq) (≤_refl ℚ_algebra (u * a + (𝟙 + u) * e0))
+
+-- the node expansion: the bound with closed children is the coefficient form
+node_expand_ring : (uu ql qr pl pr ml mr e : ℚ)
+    → (𝟙 + uu) * (((ql - 𝟙) * ml + (pl - 𝟙) * ql * e) + ((qr - 𝟙) * mr + (pr - 𝟙) * qr * e))
+      + uu * (ml + mr) + e
+    ≡ ((𝟙 + uu) * (ql - 𝟙) + uu) * ml + ((𝟙 + uu) * (qr - 𝟙) + uu) * mr
+      + ((𝟙 + uu) * (pl - 𝟙) * ql + (𝟙 + uu) * (pr - 𝟙) * qr + 𝟙) * e
+node_expand_ring = over ℚ_algebra 8 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+fin_ring : (x ml mr pe : ℚ) → (x * ml + x * mr) + pe ≡ x * (ml + mr) + pe
+fin_ring = over ℚ_algebra 4 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+pub bound_le_closed : (t : ETree) → bound t ≤ closed t
+bound_le_closed (leaf p) = leaf_closed (abs p)
+bound_le_closed (node l r) =
+    let m = max (depth l) (depth r) in
+    let dl = depth l in
+    let dr = depth r in
+    let hdl : nle dl m = le-max_left dl dr in
+    let hdr : nle dr m = le-max_right dl dr in
+    let ihl = bound_le_closed l in
+    let ihr = bound_le_closed r in
+    let h1u : 𝟘 ≤ 𝟙 + u = ≤_trans 𝟘 𝟙 (𝟙 + u) zero-le-one one_le_add_u in
+    let scaled : (𝟙 + u) * (bound l + bound r) ≤ (𝟙 + u) * (closed l + closed r) =
+        mul_le_of_nonneg (𝟙 + u) (bound l + bound r) (closed l + closed r) h1u (sum_le _ _ _ _ ihl ihr) in
+    let su : (𝟙 + u) * (bound l + bound r) + u * (mag l + mag r)
+        ≤ (𝟙 + u) * (closed l + closed r) + u * (mag l + mag r) =
+        add_mono ((𝟙 + u) * (bound l + bound r)) ((𝟙 + u) * (closed l + closed r)) (u * (mag l + mag r)) scaled in
+    let with_u : ((𝟙 + u) * (bound l + bound r) + u * (mag l + mag r)) + e0
+        ≤ ((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0 =
+        add_mono ((𝟙 + u) * (bound l + bound r) + u * (mag l + mag r))
+          ((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) e0 su in
+    let expand : ((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0
+        ≡ ((𝟙 + u) * (Q dl - 𝟙) + u) * mag l + ((𝟙 + u) * (Q dr - 𝟙) + u) * mag r
+          + ((𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙) * e0 =
+        node_expand_ring u (Q dl) (Q dr) (P dl) (P dr) (mag l) (mag r) e0 in
+    let coef_ok : (k : ℕ) → 𝟘 ≤ (𝟙 + u) * (Q k - 𝟙) + u =
+        λ k. add_nonneg ((𝟙 + u) * (Q k - 𝟙)) u
+               (mul_nonneg (𝟙 + u) (Q k - 𝟙) h1u (sub_nonneg 𝟙 (Q k) (Q_one k))) u_nonneg in
+    let al : ((𝟙 + u) * (Q dl - 𝟙) + u) * mag l ≤ (Q (suc m) - 𝟙) * mag l =
+        mul_le_mul ((𝟙 + u) * (Q dl - 𝟙) + u) (Q (suc m) - 𝟙) (mag l) (mag l)
+          (coef_ok dl) (Q_coeff dl (suc m) (omega hdl)) (mag_nonneg l) (≤_refl ℚ_algebra (mag l)) in
+    let ar : ((𝟙 + u) * (Q dr - 𝟙) + u) * mag r ≤ (Q (suc m) - 𝟙) * mag r =
+        mul_le_mul ((𝟙 + u) * (Q dr - 𝟙) + u) (Q (suc m) - 𝟙) (mag r) (mag r)
+          (coef_ok dr) (Q_coeff dr (suc m) (omega hdr)) (mag_nonneg r) (≤_refl ℚ_algebra (mag r)) in
+    let ce_ok : 𝟘 ≤ (𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙 =
+        add_nonneg (((𝟙 + u) * (P dl - 𝟙)) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr) 𝟙
+          (add_nonneg (((𝟙 + u) * (P dl - 𝟙)) * Q dl) ((𝟙 + u) * (P dr - 𝟙) * Q dr)
+            (mul_nonneg ((𝟙 + u) * (P dl - 𝟙)) (Q dl)
+              (mul_nonneg (𝟙 + u) (P dl - 𝟙) h1u (sub_nonneg 𝟙 (P dl) (P_one dl)))
+              (≤_trans 𝟘 𝟙 (Q dl) zero-le-one (Q_one dl)))
+            (mul_nonneg ((𝟙 + u) * (P dr - 𝟙)) (Q dr)
+              (mul_nonneg (𝟙 + u) (P dr - 𝟙) h1u (sub_nonneg 𝟙 (P dr) (P_one dr)))
+              (≤_trans 𝟘 𝟙 (Q dr) zero-le-one (Q_one dr))))
+          zero-le-one in
+    let ae : ((𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙) * e0
+        ≤ ((P (suc m) - 𝟙) * Q (suc m)) * e0 =
+        mul_le_mul ((𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙)
+          ((P (suc m) - 𝟙) * Q (suc m)) e0 e0
+          ce_ok (Qe_coeff m dl dr hdl hdr) e0_nonneg (≤_refl ℚ_algebra e0) in
+    let coefForm = ((𝟙 + u) * (Q dl - 𝟙) + u) * mag l + ((𝟙 + u) * (Q dr - 𝟙) + u) * mag r
+          + ((𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙) * e0 in
+    let midForm = (Q (suc m) - 𝟙) * mag l + (Q (suc m) - 𝟙) * mag r + ((P (suc m) - 𝟙) * Q (suc m)) * e0 in
+    let b1 : ((𝟙 + u) * (Q dl - 𝟙) + u) * mag l + ((𝟙 + u) * (Q dr - 𝟙) + u) * mag r
+        ≤ (Q (suc m) - 𝟙) * mag l + (Q (suc m) - 𝟙) * mag r = sum_le _ _ _ _ al ar in
+    let b2 : coefForm ≤ midForm =
+        sum_le (((𝟙 + u) * (Q dl - 𝟙) + u) * mag l + ((𝟙 + u) * (Q dr - 𝟙) + u) * mag r)
+          ((Q (suc m) - 𝟙) * mag l + (Q (suc m) - 𝟙) * mag r)
+          (((𝟙 + u) * (P dl - 𝟙) * Q dl + (𝟙 + u) * (P dr - 𝟙) * Q dr + 𝟙) * e0)
+          (((P (suc m) - 𝟙) * Q (suc m)) * e0) b1 ae in
+    let fin : midForm ≡ closed (node l r) =
+        fin_ring (Q (suc m) - 𝟙) (mag l) (mag r) ((P (suc m) - 𝟙) * Q (suc m) * e0) in
+    let b3 : midForm ≤ closed (node l r) = rw fin (≤_refl ℚ_algebra (closed (node l r))) in
+    let b4 : ((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0 ≤ closed (node l r) =
+        rw expand (≤_trans coefForm midForm (closed (node l r)) b2 b3) in
+    ≤_trans (bound (node l r)) (((𝟙 + u) * (closed l + closed r) + u * (mag l + mag r)) + e0) (closed (node l r)) with_u b4
