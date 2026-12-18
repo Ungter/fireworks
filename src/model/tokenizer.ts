@@ -38,10 +38,12 @@ export class BpeTokenizer {
   private readonly addedRe: RegExp | null
   private readonly cache = new Map<string, string[]>()
 
+  private readonly addedById: Map<number, string>
+
   constructor(vocabEntries: [string, number][], merges: string[], added: AddedToken[] = []) {
     this.vocab = new Map(vocabEntries)
     this.inverse = new Map(vocabEntries.map(([t, i]) => [i, t]))
-    for (const a of added) if (!this.inverse.has(a.id)) this.inverse.set(a.id, a.content)
+    this.addedById = new Map(added.map((a) => [a.id, a.content]))
     this.ranks = new Map(merges.map((m, i) => [m, i]))
     // longest literal first so '   ' wins over '  '
     this.added = [...added].sort((a, b) => b.content.length - a.content.length)
@@ -144,18 +146,31 @@ export class BpeTokenizer {
   }
 
   decode(ids: number[]): string {
-    const chars: string[] = []
+    let out = ''
+    let bytes: number[] = []
+    const decoder = new TextDecoder('utf-8', { fatal: false })
+    const flush = () => {
+      if (bytes.length > 0) {
+        out += decoder.decode(new Uint8Array(bytes))
+        bytes = []
+      }
+    }
     for (const id of ids) {
+      const addedContent = this.addedById.get(id)
+      if (addedContent !== undefined) {
+        flush()
+        out += addedContent
+        continue
+      }
       const tok = this.inverse.get(id)
       if (tok === undefined) throw new Error(`id not in vocab: ${id}`)
-      chars.push(tok)
+      for (const ch of tok) {
+        const b = BYTE_DEC.get(ch)
+        if (b === undefined) throw new Error(`char not in byte alphabet: ${JSON.stringify(ch)}`)
+        bytes.push(b)
+      }
     }
-    const bytes: number[] = []
-    for (const ch of chars.join('')) {
-      const b = BYTE_DEC.get(ch)
-      if (b === undefined) throw new Error(`char not in byte alphabet: ${JSON.stringify(ch)}`)
-      bytes.push(b)
-    }
-    return new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(bytes))
+    flush()
+    return out
   }
 }

@@ -218,7 +218,6 @@ a:hover {
 .stat .v.accent { color: var(--accent); }
 
 .stat .sub {
-  color: var(--muted slower);
   color: var(--muted);
   font-size: 11.5px;
   margin-top: 2px;

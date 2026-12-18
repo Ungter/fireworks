@@ -12,6 +12,8 @@ export interface Fixtures {
   prompts: string[]
   steps: number
   tokenStrings?: string[]
+  promptIds?: number[]
+  promptIdBounds?: number[]
 }
 
 export interface DemoData {
@@ -63,6 +65,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             bounds: art.meta.fixtures.tokenBounds,
             prompts: art.meta.prompts,
             steps: art.meta.steps,
+              promptIds: art.meta.fixtures.promptIdFlat,
+              promptIdBounds: art.meta.fixtures.promptIdBounds,
           },
           body,
           tokenizer,
