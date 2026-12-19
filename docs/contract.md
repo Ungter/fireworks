@@ -131,6 +131,8 @@ three numbers: the width limit, the proxy bit width and the block count.
   four 8-lane FMA streams, `(a+b)+(c+e)`, then the 8→4→2→1 fold. Depth `D = d/32 + 5 ≤ 69`.
 - **Centre, radius, upper bound.** Same formulas with `γ = gu/(1 − gu)`,
   `gu = D·2^-24` at the actual `D` (not a fixed 37); `SLACK` and `TINY = 1e-19` unchanged.
+  The stored upper rounds up: `upper = fl64(center + radius) + (|center| + |radius|)·2^-49 +
+  2^-1070`, proved to be ≥ `center + radius` (`upper_ge` in `proof/math/src/Upp.antt`).
 - **Decision rule.** Unchanged: seed = argmax centre (lowest ID on ties); rescore the seed;
   keep `i ≠ seed` with `upper_i ≥ score` (ties kept); fallback to the dense pass when more
   than `v/8` survive; lowest-ID argmax of the rescored rows.

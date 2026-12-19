@@ -257,7 +257,11 @@ function checkInvariants(head: CertHead, x: Float32Array, res: ReturnType<CertHe
     assert.ok(head.uppers[c]! >= res.seedScore)
   }
   for (let i = 0; i < head.v; i++) {
-    assert.equal(head.uppers[i], head.centers[i]! + head.radii[i]!)
+    // the stored upper is centre + radius rounded UP by an explicit margin
+    const sum = head.centers[i]! + head.radii[i]!
+    const margin = (Math.abs(head.centers[i]!) + Math.abs(head.radii[i]!)) * 2 ** -49 + 2 ** -1070
+    assert.ok(head.uppers[i]! >= sum, `upper below centre + radius at row ${i}`)
+    assert.ok(head.uppers[i]! <= sum + margin * 1.000001, `upper margin too large at row ${i}`)
     assert.ok(head.radii[i]! > 0)
     if (i !== res.seed && !inCandidates.has(i)) {
       assert.ok(head.uppers[i]! < res.seedScore, `row ${i} should have been discarded`)

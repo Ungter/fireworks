@@ -1,0 +1,93 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The stored upper bound rounds up: the running code stores
+--   upper = fl64(center + radius) + (|center| + |radius|) * 2^-49 + 2^-1070
+-- and this module proves that the stored value is at least center + radius, so a
+-- row whose exact score exceeds the seed score can never be dropped by the
+-- `upper >= score` filter (the upper_ge model link of step 4).
+
+from Prim.Native.Nat use ◌^◌
+from reals.Rational.Rat use nat, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use mul-one, mul_comm, //_nonneg, ℚ_algebra
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Solver.Linear use ≤_refl
+from reals.Solver.Order use abs_nonneg, abs-add, abs_of_nonneg, mul_mono, mul_mono₂, neg-≤-abs
+from std.Path use subst, ◌∙◌, ◌≡◌
+
+from RattleIeee.Float use binary64
+from RattleFloats.Value use fl
+from CertHeadMath.Norm use u64, e064, fl_abs_error
+
+-- the margin the code adds to the rounded sum is at least
+--   (|c| + |R|) * 2^-50 + 2^-1071   (the code uses 2^-49 and 2^-1070)
+u64_nn : 𝟘 ≤ u64
+u64_nn = //_nonneg _ _
+
+e0_nn : 𝟘 ≤ e064
+e0_nn = //_nonneg _ _
+
+u64_le52 : u64 ≤ 1 // (2 ^ 52)
+u64_le52 = lin (≤_refl ℚ_algebra u64) (reify atom) unfold follows in tt
+
+e0_le : e064 ≤ 1 // (2 ^ 1073)
+e0_le = lin (≤_refl ℚ_algebra e064) (reify atom) unfold follows in tt
+
+-- the stored upper covers center + radius
+pub upper_ge : (c R : ℚ) → 𝟘 ≤ R → abs c ≤ nat (2 ^ 60) → R ≤ nat (2 ^ 60) →
+    c + R ≤ fl binary64 (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)))
+upper_ge c R hR hc hRb =
+    let m_nn : 𝟘 ≤ (abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071) = lin (abs_nonneg ℚ_algebra c & abs_nonneg ℚ_algebra R) (reify atom) unfold follows in tt in
+    let e1 : abs (fl binary64 (c + R) - (c + R)) ≤ u64 * abs (c + R) + e064 = fl_abs_error binary64 (c + R) in
+    let e2 : abs (fl binary64 (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) - (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)))) ≤
+             u64 * abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) + e064 =
+        fl_abs_error binary64 (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) in
+    let acr : abs (c + R) ≤ abs c + abs R = abs-add ℚ_algebra c R in
+    let s_tri : abs (fl binary64 (c + R)) ≤ abs (c + R) + abs (fl binary64 (c + R) - (c + R)) =
+        subst (λ z. abs z ≤ abs (c + R) + abs (fl binary64 (c + R) - (c + R)))
+            (ring (reify atom) (unfold alike in tt))
+            (abs-add ℚ_algebra (c + R) (fl binary64 (c + R) - (c + R))) in
+    let s_le : abs (fl binary64 (c + R)) ≤ (abs c + abs R) + (u64 * abs (c + R) + e064) =
+        lin (s_tri & e1 & acr) (reify atom) unfold follows in tt in
+    let Ann : 𝟘 ≤ abs c + abs R = lin (abs_nonneg ℚ_algebra c & abs_nonneg ℚ_algebra R) (reify atom) unfold follows in tt in
+    let u64_le1 : u64 ≤ 𝟙 = lin (≤_refl ℚ_algebra u64) (reify atom) unfold follows in tt in
+    let u64A_le0 : u64 * (abs c + abs R) ≤ 𝟙 * (abs c + abs R) =
+        mul_mono₂ ℚ_algebra u64 𝟙 (abs c + abs R) (abs c + abs R) u64_nn Ann u64_le1 (≤_refl ℚ_algebra (abs c + abs R)) in
+    let u64A_le : u64 * (abs c + abs R) ≤ abs c + abs R =
+        subst (λ z. u64 * (abs c + abs R) ≤ z)
+            (mul_comm 𝟙 (abs c + abs R) ∙ mul-one (abs c + abs R)) u64A_le0 in
+    let m1 : u64 * abs (c + R) ≤ u64 * (abs c + abs R) =
+        mul_mono₂ ℚ_algebra u64 u64 (abs (c + R)) (abs c + abs R) u64_nn (abs_nonneg ℚ_algebra (c + R)) (≤_refl ℚ_algebra u64) acr in
+    let as2 : abs (fl binary64 (c + R)) ≤ nat 2 * (abs c + abs R) + e064 =
+        lin (s_le & m1 & u64A_le) (reify atom) unfold follows in tt in
+    let as2_nn : 𝟘 ≤ nat 2 * (abs c + abs R) + e064 = lin (Ann & e0_nn) (reify atom) unfold follows in tt in
+    let m3 : u64 * abs (fl binary64 (c + R)) ≤ u64 * (nat 2 * (abs c + abs R) + e064) =
+        mul_mono₂ ℚ_algebra u64 u64 (abs (fl binary64 (c + R))) (nat 2 * (abs c + abs R) + e064)
+            u64_nn (abs_nonneg ℚ_algebra (fl binary64 (c + R))) (≤_refl ℚ_algebra u64) as2 in
+    let sm_le : abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) ≤ abs (fl binary64 (c + R)) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) =
+        let t1 : abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) ≤ abs (fl binary64 (c + R)) + abs (((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) =
+            abs-add ℚ_algebra (fl binary64 (c + R)) (((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) in
+        let t2 : abs (((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) ≡ ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) = abs_of_nonneg ℚ_algebra (((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) m_nn in
+        lin (t1 & t2) (reify atom) unfold follows in tt in
+    let g1 : c + R ≤ fl binary64 (c + R) + (u64 * abs (c + R) + e064) =
+        lin (e1 & neg-≤-abs ℚ_algebra (fl binary64 (c + R) - (c + R))) (reify atom) unfold follows in tt in
+    let g2 : fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) ≤ fl binary64 (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) + (u64 * abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) + e064) =
+        lin (e2 & neg-≤-abs ℚ_algebra (fl binary64 (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) - (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))))) (reify atom) unfold follows in tt in
+    let m2 : u64 * abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) ≤
+             u64 * (abs (fl binary64 (c + R)) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))) =
+        mul_mono₂ ℚ_algebra u64 u64 (abs (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))))
+            (abs (fl binary64 (c + R)) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)))
+            u64_nn (abs_nonneg ℚ_algebra (fl binary64 (c + R) + ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071))))
+            (≤_refl ℚ_algebra u64) sm_le in
+    let c52 : 𝟘 ≤ 1 // (2 ^ 52) = //_nonneg _ _ in
+    let h1 : u64 * (abs c + abs R) ≤ (1 // (2 ^ 52)) * (abs c + abs R) =
+        mul_mono ℚ_algebra u64 (1 // (2 ^ 52)) (abs c + abs R) Ann u64_le52 in
+    let h2 : u64 * (nat 2 * (abs c + abs R) + e064) ≤ (1 // (2 ^ 52)) * (nat 2 * (abs c + abs R) + e064) =
+        mul_mono ℚ_algebra u64 (1 // (2 ^ 52)) (nat 2 * (abs c + abs R) + e064) as2_nn u64_le52 in
+    let h3 : u64 * ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) ≤
+             (1 // (2 ^ 52)) * ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) =
+        mul_mono ℚ_algebra u64 (1 // (2 ^ 52)) ((abs c + abs R) * (1 // (2 ^ 50)) + 1 // (2 ^ 1071)) m_nn u64_le52 in
+    let e0h : (1 // (2 ^ 52)) * e064 ≤ (1 // (2 ^ 52)) * (1 // (2 ^ 1073)) =
+        mul_mono₂ ℚ_algebra (1 // (2 ^ 52)) (1 // (2 ^ 52)) e064 (1 // (2 ^ 1073))
+            c52 e0_nn (≤_refl ℚ_algebra (1 // (2 ^ 52))) e0_le in
+    lin (g1 & g2 & m1 & m2 & m3 & h1 & h2 & h3 & e0h & u64_nn & e0_nn & m_nn) (reify atom) unfold follows in tt

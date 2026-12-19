@@ -132,7 +132,8 @@ struct Head {
             // Reference FMA error + W residual + activation residual + FP64 guard.
             double radius = ((gamma*b.original + b.error)*a.original + b.approx*a.error
                              + std::abs(center)*1e-12)*slack + tiny;
-            upper[i] = center + radius;
+            // round the upper up (see upper_ge in proof/math/src/Upp.antt)
+            upper[i] = (center + radius) + (std::fabs(center) + std::fabs(radius)) * 0x1p-49 + 0x1p-1070;
             if (center > high) { seed = i; high = center; }
             if (audit) {
                 double z = dot(i, x);

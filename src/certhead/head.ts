@@ -232,7 +232,14 @@ export class CertHead {
       if (sabotage.shrinkRadius !== 1) radius *= sabotage.shrinkRadius
       centers[i] = center
       radii[i] = radius
-      uppers[i] = center + radius
+      // Round the upper up: fl64(c + r) can sit an ulp below the exact c + r, and a
+      // dropped near-tie would change the certified decision. The explicit
+      // 2^-49-relative margin (plus an absolute denormal floor) keeps the stored
+      // upper above centre + radius (upper_ge in proof/math/src/Upp.antt).
+      {
+        const sum = center + radius
+        uppers[i] = sum + (Math.abs(center) + Math.abs(radius)) * 2 ** -49 + 2 ** -1070
+      }
       if (center > high) {
         seed = i
         high = center

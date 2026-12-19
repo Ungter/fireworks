@@ -27,9 +27,13 @@ Done for v2:
   `root ≤ 2^27`, `normVal ≤ 2^31`, `norm_dominates` re-proved; `radius_dominates`
   hypotheses at 2^31.
 
-Still open for the model links (unchanged, see below): packed metadata validation, the
-rounded upper bound, floating-point comparisons into `certified_pick`, and the kernel
-refinement. LFM3 measurements (not proofs): 384 positions, 0 decision errors / 0 bound
+Also done: **upper rounding** — `upper_ge` in `proof/math/src/Upp.antt` proves the stored
+upper `fl64(center + radius) + (|center| + |radius|)·2^-49 + 2^-1070` (the code in
+`head.ts`, `certhead.cpp`, `certhead-screen.cpp`) is at least `center + radius`, so a row
+whose exact score exceeds the seed score is never dropped by the `upper >= score` filter.
+
+Still open for the model links (unchanged, see below): packed metadata validation,
+floating-point comparisons into `certified_pick`, and the kernel refinement. LFM3 measurements (not proofs): 384 positions, 0 decision errors / 0 bound
 violations (`docs/certified-greedy-report.md`, LFM3 section).
 
 ### Roadmap step 6: native GGUF screening (open)
@@ -64,7 +68,7 @@ accumulation) and the running-kernel refinement remain open.
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
 (mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 122,
-Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
+Norm 62, Ref 47, Comp 40, Upp 5 — 294 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
 |---|---|---|
@@ -87,9 +91,10 @@ Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
 | **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
 | **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-80 ≤ R` |
 | **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-80) z (dot w x)` at `D = m+5 ≤ 69` (`nle m 64`) |
+| **upper rounded up** | `proof/math/src/Upp.antt` | `upper_ge`: for `R ≥ 0`, `|c| ≤ 2^60`, `R ≤ 2^60`, `c + R ≤ fl64(fl64(c + R) + (|c| + |R|)·2^-50 + 2^-1071)`; the code adds `(|c| + |R|)·2^-49 + 2^-1070`, which dominates that margin |
 | **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain, a runtime γ `gammaR` with `0 ≤ gammaR ≤ 1` and `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` and `c12_close` are standalone lemmas (only `gamma_rounds` has premises; neither is a transfer through the rounded chain) |
 
-`antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40, Upp 5 — 294 declarations admitted, 0 rejected, 0 holes.
 
 ### Open model links (what `row_certified` is conditional on)
 
@@ -209,7 +214,7 @@ The script:
    commit, checksums verified): `antt` (the AnTT checker, 61 MB) and `rattle` (the
    bootstrapped compiler, `build/rattle`, 112 MB) — so the 4–6 h bootstrap is skipped;
 3. copies `proof/math/` into `examples/certhead-math/` and runs `antt check src`
-   (289 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
+   (294 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
 4. copies `proof/certhead/` into `examples/certhead/` and runs
    `bazel build //examples/certhead:certhead` and `bazel test //examples/certhead:certhead_test`.
 

@@ -120,9 +120,10 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
   Head step only, not end-to-end, single-threaded (the 24 threads belong to the extraction),
   unpacked head data (BF16 head 524 MB, INT6 codes as int8 262 MB — not the packed 196.6 MB
   INT6 form), no body, no cache, no tokenizer.
-- **Proofs at v2**: AnTT `proof/math` re-checked cold at width ≤ 2,048 and D ≤ 69 — 289
+- **Proofs at v2**: AnTT `proof/math` re-checked cold at width ≤ 2,048 and D ≤ 69 — 294
   declarations admitted, 0 rejected (norm domination for 2,048 entries, `sqsum ≤ 2^51`,
-  `acc ≤ 2^53`, `normVal ≤ 2^31`, `row_boundD69` with tail 2^-80); Rattle `proxy_dot6`
+  `acc ≤ 2^53`, `normVal ≤ 2^31`, `row_boundD69` with tail 2^-80, `upper_ge` for the
+  rounded-up upper); Rattle `proxy_dot6`
   (INT6×INT16, `d ≤ 2048`, max partial sum 1,040,123,904 < 2^31) proven and tested.
 - **GGUF Q6_K head** (`tools/gguf_q6k.py`, `tools/gguf_screen.py`, `tools/gguf_red_test.py`,
   roadmap step 6): the official `LFM3-1.7B-Q4_K_M.gguf` (`cd0c74c575b5c416f3011b5b4c298077f26ca8c2`)

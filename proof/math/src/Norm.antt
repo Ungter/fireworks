@@ -83,7 +83,7 @@ abs_tri x y z =
         (lin (≤-abs ℚ_algebra (x - y) & ≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
         (lin (neg-≤-abs ℚ_algebra (x - y) & neg-≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
 
-fl_abs_error : (f : Format) (x : ℚ) → abs (fl f x - x) ≤ unit_error f * abs x + underflow_error f
+pub fl_abs_error : (f : Format) (x : ℚ) → abs (fl f x - x) ≤ unit_error f * abs x + underflow_error f
 fl_abs_error f x =
     let w = fl_error f x in
     abs-≤ ℚ_algebra (fl f x - x) (unit_error f * abs x + underflow_error f)

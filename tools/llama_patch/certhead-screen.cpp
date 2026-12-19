@@ -252,7 +252,8 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
             const double r = ((st.gamma * st.ow[i] + st.ew[i]) * ox + st.aw[i] * ex + std::fabs(c) * 1e-12) * SLACK + TINY;
             center[(size_t) i] = c;
             radius[(size_t) i] = r;
-            upper[(size_t) i] = c + r;
+            // round the upper up (see upper_ge in proof/math/src/Upp.antt)
+            upper[(size_t) i] = (c + r) + (std::fabs(c) + std::fabs(r)) * 0x1p-49 + 0x1p-1070;
             if (c > hi) {
                 hi = c;
                 seed = i;
