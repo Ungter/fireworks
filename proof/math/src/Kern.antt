@@ -104,3 +104,27 @@ deq_round dw sc q hq =
     let p_nn : 𝟘 ≤ (u - u * u) * abs (dw * sc * q) = mul_nonneg (u - u * u) (abs (dw * sc * q)) un w_nn in
     let c_nn : 𝟘 ≤ (nat 7 - nat 32 * u) * e0 = mul_nonneg (nat 7 - nat 32 * u) e0 (lin (u_nn) (reify atom) unfold follows in tt) e0_nn in
     lin (tri & g1 & g2 & qp & qe0 & e0q & dist & p_nn & c_nn & u_nn & e0_nn) (reify atom) unfold follows in tt
+
+-- the kernel's block scale: d = fl32(d_w * d_act) times the exact integer block
+-- sum aux. The rounding of the scale, multiplied by aux.
+pub scale_round : (dw da aux : ℚ) →
+    abs (fl binary32 (dw * da) * aux - dw * da * aux) ≤ u * abs (dw * da * aux) + e0 * abs aux
+scale_round dw da aux =
+    let e1 : abs (fl binary32 (dw * da) - dw * da) ≤ u * abs (dw * da) + e0 = fl_abs_error binary32 (dw * da) in
+    let e1_nn : 𝟘 ≤ u * abs (dw * da) + e0 = lin (abs_nonneg ℚ_algebra (dw * da) & u_nn & e0_nn) (reify atom) unfold follows in tt in
+    let h : abs (fl binary32 (dw * da) - dw * da) * abs aux ≤ (u * abs (dw * da) + e0) * abs aux =
+        mul_mono₂ ℚ_algebra (abs (fl binary32 (dw * da) - dw * da)) (u * abs (dw * da) + e0)
+            (abs aux) (abs aux) (abs_nonneg ℚ_algebra (fl binary32 (dw * da) - dw * da))
+            (abs_nonneg ℚ_algebra aux) e1 (≤_refl ℚ_algebra (abs aux)) in
+    let feq : fl binary32 (dw * da) * aux - dw * da * aux ≡ (fl binary32 (dw * da) - dw * da) * aux =
+        ring (reify atom) (unfold alike in tt) in
+    let ab : abs (fl binary32 (dw * da) * aux - dw * da * aux) ≡
+             abs (fl binary32 (dw * da) - dw * da) * abs aux =
+        ap abs feq ∙ abs-mul ℚ_algebra (fl binary32 (dw * da) - dw * da) aux in
+    let h2 : abs (fl binary32 (dw * da) * aux - dw * da * aux) ≤
+             (u * abs (dw * da) + e0) * abs aux =
+        subst (λ z. z ≤ (u * abs (dw * da) + e0) * abs aux) (sym ab) h in
+    let dist : (u * abs (dw * da) + e0) * abs aux ≡ u * (abs (dw * da) * abs aux) + e0 * abs aux =
+        ring (reify atom) (unfold alike in tt) in
+    let m : abs (dw * da) * abs aux ≡ abs (dw * da * aux) = sym (abs-mul ℚ_algebra (dw * da) aux) in
+    lin (h2 & dist & m) (reify atom) unfold follows in tt
