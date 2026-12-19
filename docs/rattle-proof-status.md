@@ -6,25 +6,31 @@ checker that Rattle uses). What is *not* machine-checked is the link from the
 running code to the model — see "Open model links" below; `row_certified` is
 conditional on those links.
 
-## Target: LFM3-1.7B (not yet covered)
+## Target: LFM3-1.7B — contract v2 covered (width 2,048, INT6, D ≤ 69)
 
 The [proposal](proposal-04-certhead.md) targets greedy text decoding with a packed INT4 body,
-a tied BF16 embedding/output matrix and a packed INT6 screen. The [current contract](contract.md)
-and the checks below still cover the earlier width-1,024 limit. **No LFM3 result is claimed.**
+a tied BF16 embedding/output matrix and a packed INT6 screen. Contract v2 (`docs/contract.md`
+§9) and the checks below now cover the 128,000 × 2,048 LFM3 head; the earlier width-1,024
+limit is the v1 case of the same proofs.
 
-Before the proofs apply to the 128,000 × 2,048 LFM3 head:
+Done for v2:
 
-- **Integer dot:** prove packed INT6 decoding and code limits, then extend `proxy_dot` to
-  `d = 2048` with weight limit 31 and activation limit 16,383. The worst absolute partial sum
-  is 1,040,123,904. Simply raising the width cap with limit 127 would overflow signed INT32
-  in the worst case.
-- **Reference score:** extend `ref_bound` and `row_certified` from 32 to 64 blocks, so
-  `D = d/32 + 5` rises from 37 to 69. Re-establish the additive rounding bound and carry it
-  through the radius proof; the current `2^-112` estimate uses `D ≤ 37`.
-- **Norms and selection:** recheck the 2,048-entry fold, reconstructed values and residuals
-  against `VecOk`. Validate packed metadata, prove the rounded upper bound and connect
-  floating-point comparisons to `certified_pick`. The [open model links](#open-model-links-what-row_certified-is-conditional-on)
-  below still apply to the existing prototype.
+- **Integer dot:** `proxy_dot6` in `proof/certhead/src/lib.rt` — packed INT6 code limit 31,
+  activation limit 16,383, `d ≤ 2048`, worst partial sum 1,040,123,904 < 2^31, exact
+  `dot_sum`; proofs in `proofs/Proxy.antt` + `proofs/Invariants.antt` (invariant
+  `AbsLe (index * 31 * 16383)`). The TS/C++ loaders reject INT8 at 2,048 (`d·127·16383`
+  overflows INT32) — see `proxyFitsInt32` / `create_head`.
+- **Reference score:** `proof/math` at D = m + 5 ≤ 69 and width ≤ 2,048: `row_boundD69`
+  with tail 2^-80 (from `e0_tail_69`, `Q69_le_two`), `gammaD` at the actual D; `Ref.ref_bound`
+  and `Comp.row_certified` take `nle m 64` and `nle D 69`.
+- **Norms:** `Norm.antt` at length ≤ 2,048 — `sqsum ≤ 2^51`, `acc ≤ 2^53`,
+  `root ≤ 2^27`, `normVal ≤ 2^31`, `norm_dominates` re-proved; `radius_dominates`
+  hypotheses at 2^31.
+
+Still open for the model links (unchanged, see below): packed metadata validation, the
+rounded upper bound, floating-point comparisons into `certified_pick`, and the kernel
+refinement. LFM3 measurements (not proofs): 384 positions, 0 decision errors / 0 bound
+violations (`docs/certified-greedy-report.md`, LFM3 section).
 
 ### Roadmap step 6: native GGUF screening (open)
 
@@ -43,7 +49,7 @@ The BF16 FMA model and symmetric INT6 limits above do not establish Q6_K parity.
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
 (mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 111,
-Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
+Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
 |---|---|---|
@@ -68,7 +74,7 @@ Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
 | **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-112) z (dot w x)` at `D = m+5` |
 | **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain, a runtime γ `gammaR` with `0 ≤ gammaR ≤ 1` and `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` and `c12_close` are standalone lemmas (only `gamma_rounds` has premises; neither is a transfer through the rounded chain) |
 
-`antt check src`: Lib 18, Tree 111, Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
 
 ### Open model links (what `row_certified` is conditional on)
 
@@ -123,7 +129,8 @@ bazel test  //examples/certhead:certhead_test       # PASSED (2 fixture tests)
 
 | function | proven contract |
 |---|---|
-| `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `returns` |
+| `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `
+| `proxy_dot6` | contract v2 (LFM3-1.7B): exact INT6×INT16→INT32 accumulation for `d ≤ 2048` with codes clamped to ±31/±16383 (max partial sum 1,040,123,904 < 2^31), `result ≡ dot_sum`; same invariant shape with `AbsLe (index * 31 * 16383)` |returns` |
 | `dense_argmax` | `ensures Argmax z result`: lowest-ID argmax over the prefix (`loop-index-preserved`) |
 | `certified_pick` | `ensures Argmax z result` for the certified rule (seed rescore, tie-preserving `upper ≥ score` filter, lowest-ID tie-break, v/8 dense fallback): both `count + 1` overflow goals, `count-preserved` (survivor-count induction), `scan-init`, `scan-preserved` (5-case branch), `returns` |
 
@@ -187,7 +194,7 @@ The script:
    commit, checksums verified): `antt` (the AnTT checker, 61 MB) and `rattle` (the
    bootstrapped compiler, `build/rattle`, 112 MB) — so the 4–6 h bootstrap is skipped;
 3. copies `proof/math/` into `examples/certhead-math/` and runs `antt check src`
-   (278 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
+   (289 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
 4. copies `proof/certhead/` into `examples/certhead/` and runs
    `bazel build //examples/certhead:certhead` and `bazel test //examples/certhead:certhead_test`.
 

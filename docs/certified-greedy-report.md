@@ -94,6 +94,43 @@ same 384 positions, runs the pythia-14m body in TypeScript (384/384 reference to
 reproduced) and measures its own timings client-side — see `README.md`. The machine-checked
 row bound is for the FMA reference (`dense_dot`), not for the TS double-rounded scorer.
 
+## LFM3-1.7B baseline — contract v2 (width 2,048, INT6 proxy, 64 blocks)
+
+The edge target is **LiquidAI/LFM3-1.7B** (`f72dfe953f534820b0cbbbff63b003fd2d43ced5`):
+hidden width 2,048, vocabulary 128,000, tied BF16 embedding/output head (bias-free).
+Contract v2 (`docs/contract.md` §9) keeps every rule of v1 and changes the width limit to
+2,048 (64 blocks of 32), the proxy to INT6 (limit 31; INT8 at 2,048 would overflow the INT32
+proxy dot), and the reduction depth bound to D = m + 5 ≤ 69.
+
+Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transformers 5.27.1.
+
+- **Fixtures** (`tools/lfm3_extract.py`): FP32 body, 16 prompts × 24 greedy steps = 384
+  positions; the reference token at each step is the argmax of `torch.mv` over the FP32
+  head. The tied head is written as BF16 bits (524 MB); vectors, tokens, prompt ids in
+  `cache/lfm3/`.
+- **C++ oracle replay** (`tools/lfm3_replay.py`, `build/certhead.so`, BF16 head, INT6 proxy,
+  width 2,048, v = 128,000): **384 positions, 0 decision mismatches, 0 bound violations,
+  4 seed errors rescued, mean 4.31 rows rescored, 0 fallbacks, worst bound use 12.6%**
+  (`cache/lfm3/replay.bits6.json`).
+- **Proofs at v2**: AnTT `proof/math` re-checked cold at width ≤ 2,048 and D ≤ 69 — 289
+  declarations admitted, 0 rejected (norm domination for 2,048 entries, `sqsum ≤ 2^51`,
+  `acc ≤ 2^53`, `normVal ≤ 2^31`, `row_boundD69` with tail 2^-80); Rattle `proxy_dot6`
+  (INT6×INT16, `d ≤ 2048`, max partial sum 1,040,123,904 < 2^31) proven and tested.
+- **GGUF Q6_K head** (`tools/gguf_q6k.py`, `tools/gguf_screen.py`, roadmap step 6): the
+  official `LFM3-1.7B-Q4_K_M.gguf` (`cd0c74c575b5c416f3011b5b4c298077f26ca8c2`) has
+  `token_embd.weight` = Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block
+  (215.0 MB), no `output.weight` (tied). The head is dequantized with llama.cpp's own
+  `dequantize_row_q6_K` (pinned checkout `e922afc6eaafefa3aafe1ef5a806643171b46841`); the
+  reference scores are computed with the pinned kernel's `quantize_row_q8_K_ref` +
+  `ggml_vec_dot_q6_K_q8_K_generic`. On the 384 saved vectors the contract v2 INT6 screen
+  has **0 bound violations against the llama.cpp kernel score, 0 decision mismatches**
+  (8 seed errors rescued, mean 4.35 rows rescored, 0 fallbacks, worst bound use 13.5%;
+  `cache/gguf/screen.json`). Stock llama.cpp greedy decoding of the same 16 prompts
+  (`tools/llama_greedy.cpp`, `tools/gguf_reference.py`) gives the Q4_K_M token IDs in
+  `cache/gguf/greedy.json`. The row bound proved in `proof/math` is for the contract FP32
+  reference scorer; the Q6_K/Q8_K kernel bounds (activation quantization Q8_K, Q6_K
+  dequantization, block scales, 8-lane fp32 accumulation) are measured here, not proved.
+
 ## What is not claimed
 
 - Not lossless INT8 compression of the whole model: the body and its cache are
