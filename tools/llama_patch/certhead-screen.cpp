@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -128,10 +129,13 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
     const ggml_tensor * a = dst->src[0];
     const int64_t v = st.v, d = st.d, nb = st.nb;
     const int64_t n_tokens = dst->ne[1];
+    static const bool audit = std::getenv("CERTHEAD_AUDIT") != nullptr;
     std::vector<uint8_t> q8buf((size_t) nb * BLOCK_Q8_K);
     std::vector<float> xhat((size_t) d);
     std::vector<int16_t> qx((size_t) d);
     std::vector<double> upper((size_t) v);
+    std::vector<double> center((size_t) v);
+    std::vector<double> radius((size_t) v);
     for (int64_t t = ith; t < n_tokens; t += nth) {
         const float * x = (const float *) ((const char *) a->data + (size_t) t * a->nb[1]);
         float * out = (float *) ((char *) dst->data + (size_t) t * dst->nb[1]);
@@ -174,6 +178,8 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
             for (int64_t j = 0; j < d; j++) D += (int64_t) qrow[j] * (int64_t) qx[(size_t) j];
             const double c = (double) D * ((double) sx * (double) st.sw[i]);
             const double r = ((st.gamma * st.ow[i] + st.ew[i]) * ox + st.aw[i] * ex + std::fabs(c) * 1e-12) * SLACK + TINY;
+            center[(size_t) i] = c;
+            radius[(size_t) i] = r;
             upper[(size_t) i] = c + r;
             if (c > hi) {
                 hi = c;
@@ -220,6 +226,19 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
             }
             pick = best;
             pick_score = bs;
+        }
+        if (audit) {
+            int64_t violations = 0;
+            double max_ratio = 0.0;
+            for (int64_t i = 0; i < v; i++) {
+                const double zd = (double) dot(i);
+                if (!(center[(size_t) i] - radius[(size_t) i] <= zd && zd <= center[(size_t) i] + radius[(size_t) i])) violations++;
+                const double ratio = std::fabs(zd - center[(size_t) i]) / radius[(size_t) i];
+                if (ratio > max_ratio) max_ratio = ratio;
+            }
+            fprintf(stderr, "certhead: seed=%lld pick=%lld survivors=%lld fallback=%d violations=%lld maxratio=%.6f\n",
+                    (long long) seed, (long long) pick, (long long) keep.size(),
+                    (int) ((int64_t) keep.size() > v / 8), (long long) violations, max_ratio);
         }
         // 6. logits row: the chosen token keeps its kernel score, every other entry is -inf
         for (int64_t i = 0; i < v; i++) out[i] = -INFINITY;
