@@ -1,7 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::certified_pick;
+use crate::{certified_pick, proxy_dot6};
+
+/// Contract v2: the INT6xINT16 dot at the INT6 and INT16 limits.
+#[test]
+fn proxy_dot6_extremes() {
+    let qw: [i8; 4] = [31, -31, 31, -31];
+    let qx: [i16; 4] = [16383, 16383, -16383, -16383];
+    assert!(proxy_dot6(&qw, &qx) == 0);
+}
 
 /// A row with a loose upper bound is kept and rescored; a tie with the seed
 /// goes to the lowest token ID (the contract's tie rule).

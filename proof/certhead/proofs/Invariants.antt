@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
-from Rattle.certhead.crate.given use certified_pick-given, dense_argmax-given, proxy_dot-given
+from Rattle.certhead.crate.given use certified_pick-given, dense_argmax-given, proxy_dot-given, proxy_dot6-given
 from Rattle.certhead.specs use AbsLe, PickInv, Survivors, dot_sum
 from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌, ◌≤ℤ◌
 from native.List use get_or, length, take
@@ -17,6 +17,15 @@ proxy_dot = record {
       (now.acc ≡ dot_sum (take now.index now.qw.now) (take now.index now.qx.now))
     × (now.index ≤ length now.qw.now)
     × (AbsLe (now.index * 127 * 16383) now.acc);
+  loop-index-measure = λ now. length now.qw - now.index;
+}
+
+abbrev pub proxy_dot6 {𝓁} : proxy_dot6-given {𝓁, _}
+proxy_dot6 = record {
+  loop-index = λ now.
+      (now.acc ≡ dot_sum (take now.index now.qw.now) (take now.index now.qx.now))
+    × (now.index ≤ length now.qw.now)
+    × (AbsLe (now.index * 31 * 16383) now.acc);
   loop-index-measure = λ now. length now.qw - now.index;
 }
 

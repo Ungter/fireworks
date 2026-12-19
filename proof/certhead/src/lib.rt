@@ -35,6 +35,30 @@ pub fn proxy_dot(qw: &[i8], qx: &[i16]) -> i32
     acc
 }
 
+/// The exact INT6xINT16 -> INT32 accumulation (contract v2: LFM3-1.7B width 2048).
+///
+/// With d <= 2048 and codes clamped to +-31 (weights) and +-16383 (activations),
+/// every partial sum is at most 2048 * 31 * 16383 = 1,040,123,904 < 2^31, so the
+/// i32 accumulation cannot overflow and returns the exact integer sum.
+#[total]
+pub fn proxy_dot6(qw: &[i8], qx: &[i16]) -> i32
+    requires { length qw.now ≡ length qx.now }
+    requires { length qw.now ≤ 2048 }
+    requires { (i : ℕ) → (h : i < length qw.now) → specs.AbsLe 31 (get_or qw.now i (pos 0)) }
+    requires { (i : ℕ) → (h : i < length qx.now) → specs.AbsLe 16383 (get_or qx.now i (pos 0)) }
+    ensures { result ≡ specs.dot_sum qw.now qx.now }
+{
+    let mut acc: i32 = 0;
+    let mut index: usize = 0;
+    while index < qw.len() {
+        let a = qw[index] as i32;
+        let b = qx[index] as i32;
+        acc += a * b;
+        index += 1;
+    }
+    acc
+}
+
 /// Dense argmax over exact scores, lowest token ID among equal maxima.
 #[total]
 pub fn dense_argmax(z: &[i64]) -> usize

@@ -7,7 +7,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod Proxy ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, min, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
-from Rattle.certhead.crate.needs use proxy_dot-loop-index-preserved-goal, proxy_dot-returns-goal
+from Rattle.certhead.crate.needs use proxy_dot-loop-index-preserved-goal, proxy_dot-returns-goal,
+    proxy_dot6-loop-index-preserved-goal, proxy_dot6-returns-goal
 from Rattle.certhead.specs use AbsLe, dot_sum
 from RattleIntegers.Integer use
     negative, negative_part, pos, positive_part, neg_ℤ, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≤ℤ◌, ◌<ℤ◌
@@ -125,6 +126,73 @@ proxy_dot-loop-index-preserved known =
 
 pub proxy_dot-returns {𝓁} : proxy_dot-returns-goal {𝓁}
 proxy_dot-returns known =
+    let inv = known.loop-index.invariant in
+    let i = known.loop-index.index in
+    let qw = known.args.qw.now in
+    let qx = known.args.qx.now in
+    let hle : length qw ≤ i = subst (λ z. z ≤ i) known.len.ensures.value known.loop-index-test.is in
+    let hlen : i ≡ length qw = omega (inv.1, hle) in
+    let e1 : take i qw ≡ qw = subst⁻¹ (λ n. take n qw ≡ qw) hlen (take-length qw) in
+    let hq : length qx ≤ i = omega (hlen, known.requires.unnamed-1) in
+    let e2 : take i qx ≡ qx = take_of_length-le qx hq in
+    inv.0 ∙ ap₂ dot_sum e1 e2
+
+pub proxy_dot6-loop-index-preserved {𝓁} : proxy_dot6-loop-index-preserved-goal {𝓁}
+proxy_dot6-loop-index-preserved known =
+    let inv = known.loop-index.invariant in
+    let i = known.loop-index.index in
+    let qw = known.args.qw.now in
+    let qx = known.args.qx.now in
+    let hlt : i < length qw = subst (λ z. i < z) known.len.ensures.value known.loop-index-test.is in
+    let hltx : i < length qx = omega (hlt, known.requires.unnamed-1) in
+    let e_idx : known.index.result ≡ suc i = known.index.is ∙ omega in
+    let a_eq : known.a.result ≡ get_or qw i (pos 0) =
+        known.a.is ∙ cc (known.element-qw.is, get_elem?-eq-get_or qw (pos 0) hlt) in
+    let b_eq : known.b.result ≡ get_or qx i (pos 0) =
+        known.b.is ∙ cc (known.element-qx.is, get_elem?-eq-get_or qx (pos 0) hltx) in
+    let e_len : length (take i qw) ≡ length (take i qx) =
+        omega (length-take i qw, length-take i qx, known.requires.unnamed-1) in
+    let e_tw : take (suc i) qw ≡ take i qw ++ [ get_or qw i (pos 0) ] = take-suc qw i (pos 0) hlt in
+    let e_tx : take (suc i) qx ≡ take i qx ++ [ get_or qx i (pos 0) ] = take-suc qx i (pos 0) hltx in
+    let e_dot : dot_sum (take (suc i) qw) (take (suc i) qx)
+            ≡ dot_sum (take i qw) (take i qx) +ℤ (get_or qw i (pos 0) *ℤ get_or qx i (pos 0)) =
+        ap₂ dot_sum e_tw e_tx ∙
+          dot_sum-snoc (take i qw) (take i qx) (get_or qw i (pos 0)) (get_or qx i (pos 0)) e_len in
+    let e_prod : known.a.result *ℤ known.b.result ≡ get_or qw i (pos 0) *ℤ get_or qx i (pos 0) =
+        ap₂ (λ p q. p *ℤ q) a_eq b_eq in
+    let g = get_or qw i (pos 0) *ℤ get_or qx i (pos 0) in
+    let e_acc : known.acc.result ≡ dot_sum (take i qw) (take i qx) +ℤ g =
+        known.acc.is ∙ ap (λ z. known.loop-index.acc +ℤ z) e_prod ∙ ap (λ z. z +ℤ g) inv.0 in
+    let val0 : known.acc.result ≡ dot_sum (take (suc i) qw) (take (suc i) qx) = e_acc ∙ sym e_dot in
+    let val : known.acc.result ≡ dot_sum (take known.index.result qw) (take known.index.result qx) =
+        subst⁻¹ (λ n. known.acc.result ≡ dot_sum (take n qw) (take n qx)) e_idx val0 in
+    let bound : known.index.result ≤ length qw = omega (known.index.is, inv.1, hlt) in
+    let hA : AbsLe 31 known.a.result = subst⁻¹ (λ z. AbsLe 31 z) a_eq (known.requires.unnamed-3 i hlt) in
+    let hB : AbsLe 16383 known.b.result = subst⁻¹ (λ z. AbsLe 16383 z) b_eq (known.requires.unnamed-4 i hltx) in
+    let hAB : AbsLe (31 * 16383) (known.a.result *ℤ known.b.result) =
+        absle_mul 31 16383 known.a.result known.b.result hA hB in
+    let pOld = absle_parts (i * 31 * 16383) known.loop-index.acc inv.2 in
+    let pAB = absle_parts (31 * 16383) (known.a.result *ℤ known.b.result) hAB in
+    let bnd = known.index.result * 31 * 16383 in
+    let lower : negative bnd ≤ℤ known.acc.result =
+        record { by_parts = subst⁻¹
+            (λ z. positive_part (negative bnd) + negative_part z ≤ positive_part z + negative_part (negative bnd))
+            known.acc.is
+            (omega (e_idx, positive_part-neg (pos bnd), negative_part-neg (pos bnd),
+                positive_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                negative_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                pOld.0, pOld.1, pAB.0, pAB.1)) } in
+    let upper : known.acc.result ≤ℤ pos bnd =
+        record { by_parts = subst⁻¹
+            (λ z. positive_part z + negative_part (pos bnd) ≤ positive_part (pos bnd) + negative_part z)
+            known.acc.is
+            (omega (e_idx, positive_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                negative_part-add known.loop-index.acc (known.a.result *ℤ known.b.result),
+                pOld.0, pOld.1, pAB.0, pAB.1)) } in
+    (val, bound, (lower, upper))
+
+pub proxy_dot6-returns {𝓁} : proxy_dot6-returns-goal {𝓁}
+proxy_dot6-returns known =
     let inv = known.loop-index.invariant in
     let i = known.loop-index.index in
     let qw = known.args.qw.now in

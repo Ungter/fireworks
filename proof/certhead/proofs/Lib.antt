@@ -9,5 +9,6 @@ pub from Rattle.certhead.crate.proofs.Pick use
     certified_pick-count-preserved, certified_pick-overflow_add-count,
     certified_pick-overflow_add-count-2, certified_pick-returns, certified_pick-scan-init,
     certified_pick-scan-preserved
-pub from Rattle.certhead.crate.proofs.Proxy use proxy_dot-loop-index-preserved, proxy_dot-returns
+pub from Rattle.certhead.crate.proofs.Proxy use proxy_dot-loop-index-preserved, proxy_dot-returns,
+    proxy_dot6-loop-index-preserved, proxy_dot6-returns
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
