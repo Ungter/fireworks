@@ -66,14 +66,14 @@ def main():
         c_x, r_x = certificate(q64, sw, ow, aw, ew, gamma, x)
         up_x = c_x + r_x
         seed_x = int(np.argmax(c_x))
-        keep_x = np.append(np.nonzero((up_x >= zn[seed_x]) & (np.arange(v) != seed_x))[0], seed_x)
+        keep_x = g.survivors(up_x, seed_x, float(zn[seed_x]))
         pick_x = int(keep_x[np.argmax(zn[keep_x])]) if len(keep_x) <= v // 8 else ref
         viol_x = int(np.sum(np.abs(zn.astype(np.float64) - c_x) > r_x))
         out['xCertificateViolations'] += viol_x
         c_h, r_h = certificate(q64, sw, ow, aw, ew, gamma, xhat)
         up_h = c_h + r_h
         seed_h = int(np.argmax(c_h))
-        keep_h = np.append(np.nonzero((up_h >= zn[seed_h]) & (np.arange(v) != seed_h))[0], seed_h)
+        keep_h = g.survivors(up_h, seed_h, float(zn[seed_h]))
         pick_h = int(keep_h[np.argmax(zn[keep_h])]) if len(keep_h) <= v // 8 else ref
         viol_h = int(np.sum(np.abs(zn.astype(np.float64) - c_h) > r_h))
         out['xhatCertificateViolations'] += viol_h

@@ -146,6 +146,18 @@ def q8k_reconstruct(q8, da, d):
     return (da[:, None].astype(np.float32) * q8.reshape(nb, QK_K).astype(np.float32)).reshape(d)
 
 
+def survivors(upper, seed, seed_score):
+    """Survivor set of the certified rule in ascending ID order, seed included.
+
+    The contract rescored rows are: the seed plus every i != seed with
+    upper_i >= seed_score (ties kept); the winner is the lowest ID among equal
+    scores. Ascending order is what makes np.argmax apply that tie rule.
+    """
+    mask = upper >= seed_score
+    mask[seed] = True
+    return np.flatnonzero(mask)
+
+
 def native_scores(lib, raw_blocks, x, v, d):
     """Call the pinned libggml-cpu Q6_K x Q8_K functions for every row (native check)."""
     fn_q = lib.quantize_row_q8_K_ref
@@ -213,8 +225,7 @@ def main():
         worst = max(worst, float(ratio.max()))
         seed = int(np.argmax(center))
         seed_score = float(zref[seed])
-        keep = np.nonzero((upper >= seed_score) & (np.arange(v) != seed))[0]
-        keep = np.append(keep, seed)  # the seed is rescored explicitly
+        keep = survivors(upper, seed, seed_score)
         if len(keep) > v // 8:
             fallbacks += 1
             rescored += v

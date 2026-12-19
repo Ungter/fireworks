@@ -136,7 +136,10 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   values elsewhere) leaves the dense ID outside its own certified interval and makes the
   screen return the wrong ID without a fallback — `tools/gguf_red_test.py` (preserved red
   test) shows 10 x-based violations and 7/8 crafted columns picking wrong, while the x̂-based
-  certificate has 0 violations and 8/8 pick the dense ID. On the 384 saved vectors the x̂-based
+  certificate has 0 violations and 8/8 pick the dense ID. The survivor set is scanned in
+  ascending ID order (shared `survivors` helper) so ties go to the lowest ID —
+  `tools/gguf_tie_test.py` keeps the tied-rows regression (scores [31, 31], dense 0, pick 0).
+  On the 384 saved vectors the x̂-based
   contract v2 screen has **0 bound violations, 0 decision mismatches** (7 seed errors rescued,
   mean 4.33 rows in the simulated shortlist, 0 fallbacks, worst bound use 13.5%, max
   ‖x − x̂‖ = 2.29; `cache/gguf/screen.json`) — the scores are precomputed, so "rows rescored"
