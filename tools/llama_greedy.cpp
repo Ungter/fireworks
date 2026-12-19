@@ -78,10 +78,12 @@ int main(int argc, char ** argv) {
                 }
             }
             printf(" %d", best);
-            llama_token tok = best;
-            if (llama_decode(ctx, llama_batch_get_one(&tok, 1)) != 0) {
-                fprintf(stderr, "decode failed\n");
-                return 1;
+            if (s + 1 < steps) {
+                llama_token tok = best;
+                if (llama_decode(ctx, llama_batch_get_one(&tok, 1)) != 0) {
+                    fprintf(stderr, "decode failed\n");
+                    return 1;
+                }
             }
         }
         printf("\nstep0: best=%d score=%.7f finite=%d\n", step0_best, (double) step0_score, step0_finite);

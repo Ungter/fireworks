@@ -56,7 +56,7 @@ saved vectors, 0 violations, 0 mismatches (simulated shortlist). The pinned llam
 checkout (`e922afc6`) is patched (`tools/llama_patch/`, `CERTHEAD_SCREEN=1`) to screen the
 tied Q6_K head inside the LFM3 output head and rescore survivors with its own
 `ggml_vec_dot_q6_K_q8_K`: 16 prompts × 24 steps → 384/384 tokens identical to stock
-llama.cpp, 100 audited positions with 0 bound violations, worst use 12.8%, 0 fallbacks.
+llama.cpp, 96 audited positions with 0 bound violations, worst use 12.0%, 0 fallbacks.
 The kernel bounds (Q8_K activation quantization, Q6_K dequantization, block scales, native
 accumulation) and the running-kernel refinement remain open.
 

@@ -127,8 +127,9 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
 - **GGUF Q6_K head** (`tools/gguf_q6k.py`, `tools/gguf_screen.py`, `tools/gguf_red_test.py`,
   roadmap step 6): the official `LFM3-1.7B-Q4_K_M.gguf` (`cd0c74c575b5c416f3011b5b4c298077f26ca8c2`)
   has `token_embd.weight` = Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block
-  (215.0 MB), no `output.weight` (tied). The head is dequantized with llama.cpp's own
-  `dequantize_row_q6_K` (pinned checkout `e922afc6eaafefa3aafe1ef5a806643171b46841`).
+  (215.0 MB), no `output.weight` (tied). The head is dequantized by a NumPy port of
+  llama.cpp's `dequantize_row_q6_K` (`tools/gguf_q6k.py`, pinned checkout
+  `e922afc6eaafefa3aafe1ef5a806643171b46841`).
   Reference scores are a **NumPy emulation** of the pinned kernel's `quantize_row_q8_K_ref`
   + `ggml_vec_dot_q6_K_q8_K_generic`; a native cross-check against `libggml-cpu.so` on 8
   vectors agrees on the argmax (8/8) and differs by at most 1.9e-6 per score. The
@@ -155,23 +156,26 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
   dequantization, block scales, native accumulation) are measured here, not proved.
 - **llama.cpp integration** (`tools/llama_patch/`, `tools/apply_llama_patch.py`,
   `tools/gguf_screen_llama.py`): the pinned llama.cpp checkout (`e922afc6`) patched so that
-  with `CERTHEAD_SCREEN=1` the LFM3 graph replaces the tied-head matmul
-  (`build_lora_mm(model.output, cur)`) with a `ggml_custom_4d` op: INT6 proxy and norms built
-  once from the unchanged Q6_K tensor, certificate on the Q8_K-reconstructed input, seed and
-  survivors rescored with llama.cpp's own `ggml_vec_dot_q6_K_q8_K`, full-scan fallback at
-  v/8, logits row = the chosen token's kernel score with −inf elsewhere. Stock llama.cpp
-  (env unset) is unchanged. Same GGUF, 16 prompts × 24 steps, both modes: **384/384 tokens
-  identical**, every prompt's step-0 logits row has one finite entry whose score equals the
-  dense run's logit; wall time 677.9 s dense vs 645.0 s screened (0.566 vs 0.595 tokens/s,
-  +5.1% — one run each, not alternating pairs; the body dominates). With `CERTHEAD_AUDIT=1`
-  the patched build checks the interval against the kernel score of every row per decoded
-  token (`tools/gguf_audit_llama.py`, 4 prompts × 24 steps = 100 decoded positions):
-  **0 violations**, worst bound use 12.8%, mean 3.43 survivors, 0 fallbacks, 2 seed changes.
-  Paired trials (`tools/gguf_paired_llama.py`, 4 prompts × 24 steps = 96 positions per run,
-  3 alternating rounds): tokens identical in 3/3 rounds; median **0.4885 tok/s dense vs
-  0.5136 tok/s screened (+5.1%)**; peak RSS **1.89 GB dense vs 2.22 GB screened** (the
-  screening state: INT6 codes as int8 262 MB + norms). Energy is not measured (no meter in
-  WSL).
+  with `CERTHEAD_SCREEN=1` (exact value `1`) the LFM3 graph replaces the tied-head matmul
+  (`build_lora_mm(model.output, cur)`) with a `ggml_custom_4d` op — only for a contiguous
+  host Q6_K head and F32 hidden state, with no active LoRA, weight/input scale or Hadamard
+  rotation (otherwise the stock matmul runs), and with a greedy-only sampler guard in
+  `llama_sampler_sample`. One immutable screening state per (head, data pointer, shape,
+  sampled hash), created once and kept alive. INT6 proxy and norms built once from the
+  unchanged Q6_K tensor, certificate on the Q8_K-reconstructed input, seed and survivors
+  rescored with llama.cpp's own `ggml_vec_dot_q6_K_q8_K` (the seed's score is reused),
+  full-scan fallback at v/8 and for non-finite inputs, logits row = the chosen token's
+  kernel score with −inf elsewhere. Stock llama.cpp (env unset) is unchanged. Same GGUF,
+  16 prompts × 24 steps: **384/384 tokens identical**, every prompt's step-0 logits row has
+  one finite entry whose score equals the dense run's logit. With `CERTHEAD_AUDIT=1` the
+  patched build checks the interval against the kernel score of every row per decoded token
+  (`tools/gguf_audit_llama.py`, 4 prompts × 24 steps = 96 decoded positions): **0 violations**,
+  worst bound use 12.0%, mean 3.34 survivors, 0 fallbacks, 1 seed change. Paired trials
+  (`tools/gguf_paired_llama.py`, 4 prompts × 24 steps = 96 positions per run, 3 alternating
+  rounds): tokens identical in 3/3 rounds; per-round tokens/s gains **+12.6%, −6.8%, +4.6%
+  (median +4.6%, ratio of medians +1.7%)** — noisy on a shared host, not a robust ≥5% claim;
+  peak RSS (VmHWM, max sampled, KiB) **1.944 GB dense vs 2.204 GB screened** (the screening
+  state: INT6 codes as int8 262 MB + norms). Energy is not measured (no meter in WSL).
 
 ## What is not claimed
 
@@ -194,8 +198,8 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
   NumPy emulation of llama.cpp's Q6_K×Q8_K functions on those saved vectors; the llama.cpp
   integration is a patch on the pinned checkout (`tools/llama_patch/`), not upstream. The
   kernel bounds (Q8_K quantization, Q6_K dequantization, block scales, native accumulation)
-  are measured, not proved. The wall-time comparison is one run per mode, not alternating
-  paired trials; no energy or peak RAM claims.
+  are measured, not proved. The paired timing gains are noisy on a shared host (3 rounds,
+  one sign change) and are not a robust edge-device claim; no energy claims.
 
 ## Reproduction
 

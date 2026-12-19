@@ -58,6 +58,25 @@ def main():
     prompts = meta['prompts'][:args.prompts]
     dense, dt_dense, rc1 = run(args.bin, args.gguf, args.steps, prompts, screen=False)
     screen, dt_screen, rc2 = run(args.bin, args.gguf, args.steps, prompts, screen=True)
+    problems = []
+    if rc1 != 0:
+        problems.append(f'dense run exit code {rc1}')
+    if rc2 != 0:
+        problems.append(f'screen run exit code {rc2}')
+    for name, runs in (('dense', dense), ('screen', screen)):
+        if len(runs) != len(prompts):
+            problems.append(f'{name}: {len(runs)} prompt runs, expected {len(prompts)}')
+        for i, r in enumerate(runs):
+            if len(r['tokens']) != args.steps:
+                problems.append(f'{name}: prompt {i} has {len(r["tokens"])} tokens, expected {args.steps}')
+            if 'step0' not in r:
+                problems.append(f'{name}: prompt {i} has no step0 line')
+    if any('step0' in r and r['step0']['finite'] != 1 for r in screen):
+        problems.append('screen run has a step0 row without exactly one finite logit')
+    if any('step0' in r and r['step0']['finite'] <= 1 for r in dense):
+        problems.append('dense run step0 row does not have a full logits vector')
+    if problems:
+        raise SystemExit('validation failed: ' + '; '.join(problems))
     d_tokens = np.asarray([t for r in dense for t in r['tokens']], dtype=np.int32)
     s_tokens = np.asarray([t for r in screen for t in r['tokens']], dtype=np.int32)
     finite = [r['step0']['finite'] for r in screen]
@@ -65,6 +84,8 @@ def main():
         abs(r['step0']['score'] - d['step0']['score']) < 1e-6
         for r, d in zip(screen, dense)
     )
+    if not same_score:
+        raise SystemExit('validation failed: step-0 score differs between dense and screen')
     out = {
         'prompts': len(prompts), 'steps': args.steps, 'positions': int(len(d_tokens)),
         'denseSeconds': dt_dense, 'screenSeconds': dt_screen,

@@ -10,8 +10,49 @@ index 1638cd8..a1ef49c 100644
      llama.cpp
      llama-adapter.cpp
      llama-arch.cpp
+diff --git a/src/llama-sampler.cpp b/src/llama-sampler.cpp
+index d8cd441..7dbe538 100644
+--- a/src/llama-sampler.cpp
++++ b/src/llama-sampler.cpp
+@@ -3,6 +3,7 @@
+ #include "llama-impl.h"
+ #include "llama-vocab.h"
+ #include "llama-grammar.h"
++#include "certhead-screen.h"
+ 
+ #include "ggml-cpp.h"
+ 
+@@ -906,6 +907,28 @@ llama_token llama_sampler_sample(struct llama_sampler * smpl, struct llama_conte
+         return sampled_token;
+     }
+ 
++    if (certhead_screen_enabled()) {
++        // CERTHEAD_SCREEN=1 writes a winner-only logits row (certified score at the
++        // chosen token, -inf elsewhere): only greedy-equivalent chains are valid.
++        auto certhead_sampler_ok = [](const llama_sampler * s) {
++            const char * n = llama_sampler_name(s);
++            if (n == nullptr) return false;
++            return std::strcmp(n, "greedy") == 0 || std::strcmp(n, "dist") == 0 ||
++                   std::strcmp(n, "temp") == 0 || std::strcmp(n, "top_k") == 0 ||
++                   std::strcmp(n, "top_p") == 0 || std::strcmp(n, "min_p") == 0 ||
++                   std::strcmp(n, "top_n_sigma") == 0;
++        };
++        if (smpl->iface == &llama_sampler_chain_i) {
++            auto * chain = (llama_sampler_chain *) smpl->ctx;
++            for (const auto & node : chain->samplers) {
++                if (!certhead_sampler_ok(node.ptr)) {
++                    throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler '") + llama_sampler_name(node.ptr) + "'");
++                }
++            }
++        } else if (!certhead_sampler_ok(smpl)) {
++            throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler '") + llama_sampler_name(smpl) + "'");
++        }
++    }
+     const llama_model * model = llama_get_model(ctx);
+     const llama_vocab * vocab = llama_model_get_vocab(model);
+ 
 diff --git a/src/models/lfm3.cpp b/src/models/lfm3.cpp
-index 33ba4b7..9e7b8be 100644
+index 33ba4b7..ef2ebf1 100644
 --- a/src/models/lfm3.cpp
 +++ b/src/models/lfm3.cpp
 @@ -1,5 +1,6 @@
@@ -21,16 +62,20 @@ index 33ba4b7..9e7b8be 100644
  
  void llama_model_lfm3::load_arch_hparams(llama_model_loader & ml) {
      ml.get_key(LLM_KV_SHORTCONV_L_CACHE,           hparams.n_shortconv_l_cache);
-@@ -210,7 +211,11 @@ llama_model_lfm3::graph<decision>::graph(const llm_graph_params & params) :
+@@ -210,7 +211,15 @@ llama_model_lfm3::graph<decision>::graph(const llm_graph_params & params) :
      cb(cur, "result_norm", -1);
      res->t_embd = cur;
  
 -    cur = build_lora_mm(model.output, cur);
-+    if (certhead_screen_enabled()) {
-+        cur = certhead_screen_build(ctx0, cur, model.output);
-+    } else {
-+        cur = build_lora_mm(model.output, cur);
++    ggml_tensor * certhead_out = nullptr;
++    if (certhead_screen_enabled() &&
++        (loras == nullptr || loras->empty()) &&
++        get_weight_scale(model.output) == nullptr &&
++        get_input_scale(model.output) == nullptr &&
++        (hdmd == nullptr || hdmd->rot.find(model.output) == hdmd->rot.end())) {
++        certhead_out = certhead_screen_build(ctx0, cur, model.output);
 +    }
++    cur = certhead_out != nullptr ? certhead_out : build_lora_mm(model.output, cur);
      cb(cur, "result_output", -1);
  
      res->t_logits = cur;

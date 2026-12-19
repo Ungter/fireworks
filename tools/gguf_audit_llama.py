@@ -31,9 +31,15 @@ def main():
     env['CERTHEAD_SCREEN'] = '1'
     env['CERTHEAD_AUDIT'] = '1'
     res = subprocess.run([args.bin, args.gguf, str(args.steps)] + prompts, capture_output=True, env=env)
+    if res.returncode != 0:
+        raise SystemExit(f'llama_greedy exit code {res.returncode}')
     err = res.stderr.decode('utf-8', errors='replace')
     rows = [m.groups() for m in LINE.finditer(err)]
     n = len(rows)
+    expected = len(prompts) * args.steps
+    if n != expected:
+        raise SystemExit(f'validation failed: {n} audit lines, expected {expected} '
+                         f'({len(prompts)} prompts x {args.steps} steps)')
     out = {
         'positions': n, 'prompts': len(prompts), 'steps': args.steps,
         'violations': sum(int(r[4]) for r in rows),

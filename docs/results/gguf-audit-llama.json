@@ -1,10 +1,10 @@
 {
- "positions": 100,
+ "positions": 96,
  "prompts": 4,
  "steps": 24,
  "violations": 0,
- "maxBoundUse": 0.12778,
- "meanSurvivors": 3.43,
+ "maxBoundUse": 0.1197,
+ "meanSurvivors": 3.34375,
  "fallbacks": 0,
- "seedChanged": 2
+ "seedChanged": 1
 }
