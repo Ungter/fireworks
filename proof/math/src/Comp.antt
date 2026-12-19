@@ -18,7 +18,7 @@ from native.List use length
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
-from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37, gamma37, d37_lt, u
+from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, d37_lt, u
 from CertHeadMath.Norm use slack
 
 -- pointwise difference of two lists
@@ -120,13 +120,13 @@ pub row_bound :
     → sqsum x ≤ orig_x * orig_x
     → sqsum (subv x xq) ≤ err_x * err_x
     → abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center
-    → ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19) ≤ R
+    → ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112) ≤ R
     → abs (eval t - center) ≤ R
 row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
     hdepth hwx hww hwq hdot hmag how hew haw hox hex hsw hswq hswq' hx hxq hcenter hR =
-    let terr : abs (eval t - exact t) ≤ gamma37 * mag t + 1 // (10 ^ 19) =
-        abs_of_close (gamma37 * mag t + 1 // (10 ^ 19)) (eval t) (exact t) (row_bound37 t hdepth) in
-    let p1 : abs (eval t - exact t) ≤ gamma37 * orig_w * orig_x + 1 // (10 ^ 19) =
+    let terr : abs (eval t - exact t) ≤ gamma37 * mag t + 1 // (2 ^ 112) =
+        abs_of_close (gamma37 * mag t + 1 // (2 ^ 112)) (eval t) (exact t) (row_bound37_112 t hdepth) in
+    let p1 : abs (eval t - exact t) ≤ gamma37 * orig_w * orig_x + 1 // (2 ^ 112) =
         lin (terr & (gamma37_nonneg ✕ hmag)) (reify atom) unfold follows in tt in
     let len_ww : length (subv w wq) ≡ length w = len_subv w wq hww in
     let len_wwx : length (subv w wq) ≡ length x = len_ww ∙ hwx in
@@ -166,19 +166,19 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
             abs (eval t - exact t) + abs (dot w x - dot wq x) + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (s2 & t4) (reify atom) unfold follows in tt in
     let q1 : abs (eval t - center) ≤
-            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + abs (dot w x - dot wq x)
+            gamma37 * orig_w * orig_x + 1 // (2 ^ 112) + abs (dot w x - dot wq x)
             + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (s3 & p1) (reify atom) unfold follows in tt in
     let q2 : abs (eval t - center) ≤
-            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + err_w * orig_x
+            gamma37 * orig_w * orig_x + 1 // (2 ^ 112) + err_w * orig_x
             + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (q1 & p2) (reify atom) unfold follows in tt in
     let q3 : abs (eval t - center) ≤
-            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + err_w * orig_x
+            gamma37 * orig_w * orig_x + 1 // (2 ^ 112) + err_w * orig_x
             + approx_w * err_x + abs (dot wq xq - center) =
         lin (q2 & p3) (reify atom) unfold follows in tt in
     let total : abs (eval t - center) ≤
-            ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19) =
+            ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112) =
         lin (q3 & p4) (reify atom) unfold follows in tt in
     let g1 : 𝟘 ≤ gamma37 * orig_w = mul_nonneg _ _ gamma37_nonneg how in
     let g2 : 𝟘 ≤ gamma37 * orig_w + err_w = lin (g1 & hew) (reify atom) unfold follows in tt in
@@ -190,14 +190,14 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
         lin (g3 & g4 & g5) (reify atom) unfold follows in tt in
     let slack_ge1 : 𝟙 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
     let sgap : 𝟘 ≤ slack - 𝟙 = lin (slack_ge1) (reify atom) unfold follows in tt in
-    let grow : ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19)
-            ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19) =
+    let grow : ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112)
+            ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112) =
         lin ((X_nn ✕ sgap) & X_nn & slack_ge1) (reify atom) unfold follows in tt in
     ≤_trans (abs (eval t - center))
-        (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19))
+        (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112))
         R (≤_trans (abs (eval t - center))
-            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19))
-            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19))
+            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112))
+            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112))
             total grow) hR
 
 
