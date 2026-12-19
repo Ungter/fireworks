@@ -63,6 +63,9 @@ are not machine-checked yet (raised in review of commit `5930668`, all still ope
    upper bounds; the running code compares fp64 values. A comparison-preserving float→int
    bridge, monotonicity of `upper = center + radius` and FP32-score representability in FP64
    are still to be stated and proved.
+   Also: `fromPacked` trusts the stored norms/codes, and `tools/extract.py` computes the
+   artifact norms with `einsum` (not the modelled sequential fp64 fold), so the shipped
+   artifact norms are not the modelled computation.
 6. **Kernel refinement (step 8)** — the running quantization / norm / centre / radius /
    upper-bound code paths are not yet connected to the modelled quantities.
 
