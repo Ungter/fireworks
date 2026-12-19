@@ -8,7 +8,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
 from native.Nat use le-max_left, le-max_right, pow-succ'
 from reals.Rational.Rat use inv, nat, neg, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans, //_nonneg, ≤_dec, total, ℚ_algebra
+from reals.Rational.RatLaws use add-zero, add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans, //_nonneg, ≤_dec, total, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
 from reals.Solver.Linear use lin, decide, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs
@@ -34,26 +34,32 @@ qpow x (suc k) = x * qpow x k
 pub data ETree : Type 0 where
   leaf : ℚ → ETree
   node : ETree → ETree → ETree
+  -- an exact value, never rounded: the product fed to a fused multiply-add
+  plain : ℚ → ETree
 
 -- the FP32 reduction: every leaf product and every sum rounds to binary32
 abbrev pub eval : ETree → ℚ
 eval (leaf p) = fl binary32 p
 eval (node l r) = fl binary32 (eval l + eval r)
+eval (plain p) = p
 
 -- the exact value: the real sum of the products
 abbrev pub exact : ETree → ℚ
 exact (leaf p) = p
 exact (node l r) = exact l + exact r
+exact (plain p) = p
 
 -- the sum of the absolute leaf values
 abbrev pub mag : ETree → ℚ
 mag (leaf p) = abs p
 mag (node l r) = mag l + mag r
+mag (plain p) = abs p
 
 -- the rounding depth: a leaf rounds once, a node once on top of its taller child
 abbrev pub depth : ETree → ℕ
 depth (leaf _) = 1
 depth (node l r) = suc (max (depth l) (depth r))
+depth (plain _) = 0
 
 -- ---- arithmetic helpers
 
@@ -125,6 +131,7 @@ e0 = underflow_error binary32
 abbrev pub bound : ETree → ℚ
 bound (leaf p) = u * abs p + (𝟙 + u) * e0
 bound (node l r) = (𝟙 + u) * (bound l + bound r) + u * (mag l + mag r) + e0
+bound (plain p) = 𝟘
 
 u_nonneg : 𝟘 ≤ u
 u_nonneg = //_nonneg _ _
@@ -166,6 +173,7 @@ final_le = over ℚ_algebra 7 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfo
 
 exact_le_mag : (t : ETree) → abs (exact t) ≤ mag t
 exact_le_mag (leaf p) = ≤_refl ℚ_algebra (abs p)
+exact_le_mag (plain p) = ≤_refl ℚ_algebra (abs p)
 exact_le_mag (node l r) =
     ≤_trans (abs (exact l + exact r)) (abs (exact l) + abs (exact r)) (mag l + mag r)
       (abs-add ℚ_algebra (exact l) (exact r))
@@ -209,6 +217,7 @@ tree_node l r hl hr =
 pub tree_error : (t : ETree) → close (bound t) (eval t) (exact t)
 tree_error (leaf p) = tree_leaf p
 tree_error (node l r) = tree_node l r (tree_error l) (tree_error r)
+tree_error (plain p) = (≤_of_≡ ℚ_algebra p (p + 𝟘) (sym (add-zero p)), ≤_of_≡ ℚ_algebra p (p + 𝟘) (sym (add-zero p)))
 
 -- ---- the closed form
 
@@ -347,6 +356,7 @@ add_nonneg = over ℚ_algebra 2 _ λ ρ. simp (reify, fold-// ρ) λ h k. lin (h
 mag_nonneg : (t : ETree) → 𝟘 ≤ mag t
 mag_nonneg (leaf p) = abs_nonneg ℚ_algebra p
 mag_nonneg (node l r) = add_nonneg (mag l) (mag r) (mag_nonneg l) (mag_nonneg r)
+mag_nonneg (plain p) = abs_nonneg ℚ_algebra p
 
 nat2_eq : nat 2 ≡ 𝟙 + 𝟙
 nat2_eq = sym (nat2_split 𝟙 ∙ mul-one (nat 2))
@@ -376,7 +386,14 @@ node_expand_ring = over ℚ_algebra 8 _ λ ρ. simp (reify, fold-// ρ) (ring _ 
 fin_ring : (x ml mr pe : ℚ) → (x * ml + x * mr) + pe ≡ x * (ml + mr) + pe
 fin_ring = over ℚ_algebra 4 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
 
+closed_at_zero : (m : ℚ) → (Q zero - 𝟙) * m + (P zero - 𝟙) * Q zero * e0 ≡ 𝟘
+closed_at_zero = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) (ring _ _ _ _ unfold alike in tt)
+
+closed_plain : (p : ℚ) → closed (plain p) ≡ 𝟘
+closed_plain p = closed_at_zero (mag (plain p))
+
 pub bound_le_closed : (t : ETree) → bound t ≤ closed t
+bound_le_closed (plain p) = ≤_of_≡ ℚ_algebra 𝟘 (closed (plain p)) (sym (closed_plain p))
 bound_le_closed (leaf p) = leaf_closed (abs p)
 bound_le_closed (node l r) =
     let m = max (depth l) (depth r) in
