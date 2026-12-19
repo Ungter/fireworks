@@ -1,0 +1,36 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 1638cd8..a1ef49c 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -9,6 +9,7 @@ llama_add_compile_flags()
+ file(GLOB LLAMA_MODELS_SOURCES "models/*.cpp")
+ 
+ set(LLAMA_CORE_SOURCES
++    certhead-screen.cpp
+     llama.cpp
+     llama-adapter.cpp
+     llama-arch.cpp
+diff --git a/src/models/lfm3.cpp b/src/models/lfm3.cpp
+index 33ba4b7..9e7b8be 100644
+--- a/src/models/lfm3.cpp
++++ b/src/models/lfm3.cpp
+@@ -1,5 +1,6 @@
+ #include "models.h"
+ #include "../llama-memory-hybrid-iswa.h"
++#include "../certhead-screen.h"
+ 
+ void llama_model_lfm3::load_arch_hparams(llama_model_loader & ml) {
+     ml.get_key(LLM_KV_SHORTCONV_L_CACHE,           hparams.n_shortconv_l_cache);
+@@ -210,7 +211,11 @@ llama_model_lfm3::graph<decision>::graph(const llm_graph_params & params) :
+     cb(cur, "result_norm", -1);
+     res->t_embd = cur;
+ 
+-    cur = build_lora_mm(model.output, cur);
++    if (certhead_screen_enabled()) {
++        cur = certhead_screen_build(ctx0, cur, model.output);
++    } else {
++        cur = build_lora_mm(model.output, cur);
++    }
+     cb(cur, "result_output", -1);
+ 
+     res->t_logits = cur;

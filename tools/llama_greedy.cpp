@@ -60,11 +60,22 @@ int main(int argc, char ** argv) {
             fprintf(stderr, "decode failed\n");
             return 1;
         }
+        int step0_best = -1;
+        int step0_finite = -1;
+        float step0_score = 0.0f;
         for (int s = 0; s < steps; s++) {
             const float * logits = llama_get_logits_ith(ctx, -1);
             int best = 0;
             for (int i = 1; i < n_vocab; i++) {
                 if (logits[i] > logits[best]) best = i;
+            }
+            if (s == 0) {
+                step0_best = best;
+                step0_score = logits[best];
+                step0_finite = 0;
+                for (int i = 0; i < n_vocab; i++) {
+                    if (logits[i] > -1e30f) step0_finite++;
+                }
             }
             printf(" %d", best);
             llama_token tok = best;
@@ -73,7 +84,7 @@ int main(int argc, char ** argv) {
                 return 1;
             }
         }
-        printf("\n");
+        printf("\nstep0: best=%d score=%.7f finite=%d\n", step0_best, (double) step0_score, step0_finite);
         fflush(stdout);
     }
     llama_free(ctx);
