@@ -213,6 +213,36 @@ test('contract v2: INT6 packing roundtrip, width 2048, INT32 proxy bound', () =>
   assert.equal(denseDot(ww, 0, xx, d, true), 2048)
 })
 
+test('stored upper dominates centre + radius by at least the proved margin', () => {
+  // upper_ge (proof/math/src/Upp.antt): the code's margin (|c|+|r|)*2^-49 + 2^-1070
+  // dominates (|c|+|r|)*2^-50 + 2^-1071. Check the code formula on adversarial values
+  // (cancellation, huge, tiny, zero) by reading the stored uppers from a real screen.
+  const rand = mulberry32(4242)
+  const d = 2048
+  const v = 4
+  const w = roundTo(randn(rand, v * d), true)
+  for (let j = 0; j < d; j++) w[j] = 1
+  const head = CertHead.fromFloat32(w, v, d, true, 6)
+  const xs = [
+    randn(rand, d),
+    new Float32Array(d).fill(0),
+    new Float32Array(d).fill(2 ** 20),
+    new Float32Array(d).map((_, i) => (i % 2 === 0 ? 1 : -1) * 2 ** -40),
+  ]
+  for (const x of xs) {
+    head.screen(x)
+    for (let i = 0; i < v; i++) {
+      const c = head.centers[i]!
+      const r = head.radii[i]!
+      const sum = c + r
+      const u = head.uppers[i]!
+      const proved = (Math.abs(c) + Math.abs(r)) * 2 ** -50 + 2 ** -1071
+      assert.ok(u >= sum, `upper below the exact sum at row ${i}`)
+      assert.ok(u - sum >= proved * 0.999, `margin below the proved lower bound at row ${i}`)
+    }
+  }
+})
+
 test('packing exactness is enforced, not rounded', () => {
   const w = new Float32Array(32 * 32).fill(1)
   w[0] = 1 + 2 ** -23 // FP32-representable, not BF16-exact
