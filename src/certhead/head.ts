@@ -1,6 +1,6 @@
 import { denseDot } from './dense.ts'
 import { f32Bits, f32ToFp16, fp16ToF32 } from './math.ts'
-import { DomainError, MAX_WIDTH, SLACK, TINY, X_LIMIT, quantizeInto, type Norms } from './quantize.ts'
+import { DomainError, MAX_WIDTH, SLACK, TINY, X_LIMIT, packInt6, proxyFitsInt32, quantizeInto, weightLimit, type Norms } from './quantize.ts'
 
 export { DomainError }
 
@@ -64,10 +64,14 @@ export class CertHead {
   readonly v: number
   readonly d: number
   readonly bf16: boolean
+  /** proxy code width: 4, 6 or 8 bits (symmetric limit 15, 31 or 127) */
+  readonly bits: number
+  /** symmetric weight-code limit for this proxy */
+  readonly limit: number
   readonly gamma: number
   /** packed original weights, row-major, v*d uint16 (FP16 or BF16 bits) */
   readonly w: Uint16Array
-  /** INT8 proxy codes, row-major, v*d */
+  /** proxy codes, row-major, v*d (values in [-limit, limit]) */
   readonly q: Int8Array
   /** flat per-row norms, v*4 doubles: scale, original, approx, error */
   readonly norms: Float64Array
@@ -79,16 +83,20 @@ export class CertHead {
   readonly uppers: Float64Array
   private readonly h: Int16Array
 
-  private constructor(v: number, d: number, bf16: boolean, w: Uint16Array, q: Int8Array, norms: Float64Array) {
+  private constructor(v: number, d: number, bf16: boolean, bits: number, w: Uint16Array, q: Int8Array, norms: Float64Array) {
     if (v <= 0 || d <= 0 || d > MAX_WIDTH || d % 32 !== 0 || v > Math.floor(2147483647 / d)) {
       throw new DomainError('unsupported head shape')
     }
+    const limit = weightLimit(bits)
+    if (!proxyFitsInt32(d, limit)) throw new DomainError('proxy integer dot can overflow INT32 at this width and bit width')
     if (w.length !== v * d || q.length !== v * d || norms.length !== v * 4) {
       throw new DomainError('packed buffer length mismatch')
     }
     this.v = v
     this.d = d
     this.bf16 = bf16
+    this.bits = bits
+    this.limit = limit
     this.gamma = gammaFor(d)
     this.w = w
     this.q = q
@@ -102,16 +110,15 @@ export class CertHead {
   /**
    * Build from row-major FP32 weights (like create_head in certhead.cpp).
    * Rows must be exactly representable in the packed dtype — checked, not
-   * rounded. The INT8/INT4 proxy and its norms are derived here.
+   * rounded. The INT4/INT6/INT8 proxy and its norms are derived here.
    */
-  static fromFloat32(src: Float32Array, v: number, d: number, bf16: boolean, bits: 4 | 8): CertHead {
-    if (bits !== 8 && bits !== 4) throw new DomainError('bits must be 4 or 8')
+  static fromFloat32(src: Float32Array, v: number, d: number, bf16: boolean, bits: 4 | 6 | 8): CertHead {
+    const limit = weightLimit(bits)
     if (src.length !== v * d) throw new DomainError('source length mismatch')
     const w = new Uint16Array(v * d)
     const q = new Int8Array(v * d)
     const norms = new Float64Array(v * 4)
-    const limit = 2 ** (bits - 1) - 1
-    const head = new CertHead(v, d, bf16, w, q, norms)
+    const head = new CertHead(v, d, bf16, bits, w, q, norms)
     for (let i = 0; i < v; i++) {
       const row = i * d
       const n = quantizeInto(src, row, d, limit, q, row)
@@ -136,8 +143,16 @@ export class CertHead {
   }
 
   /** Build from pre-packed artifacts (loader path; norms as flat doubles). */
-  static fromPacked(v: number, d: number, bf16: boolean, w: Uint16Array, q: Int8Array, norms: Float64Array): CertHead {
-    return new CertHead(v, d, bf16, w, q, norms)
+  static fromPacked(v: number, d: number, bf16: boolean, w: Uint16Array, q: Int8Array, norms: Float64Array, bits: 4 | 6 | 8 = 8): CertHead {
+    return new CertHead(v, d, bf16, bits, w, q, norms)
+  }
+
+  /** Packed INT6 proxy bytes (4 codes per 3 bytes); only for a 6-bit proxy. */
+  packedInt6(): Uint8Array {
+    if (this.bits !== 6) throw new DomainError('not an INT6 proxy')
+    const out = new Uint8Array((this.v * this.d * 3) / 4)
+    for (let i = 0; i < this.v; i++) packInt6(this.q, i * this.d, this.d, out, (i * this.d * 3) / 4)
+    return out
   }
 
   rowNorm(i: number): Norms {

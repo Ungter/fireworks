@@ -6,11 +6,64 @@ export const SLACK = 1.0000000001
 export const TINY = 1e-19
 /** Symmetric clamp for quantized activations. */
 export const X_LIMIT = 16383
-/** Largest supported hidden width. */
-export const MAX_WIDTH = 1024
+/** Largest supported hidden width (contract v2: LFM3-1.7B has d = 2048). */
+export const MAX_WIDTH = 2048
 /** Domain of supported input components: |x| <= 2^20, nonzero |x| >= 2^-40. */
 export const X_MAX = 2 ** 20
 export const X_MIN_NONZERO = 2 ** -40
+
+/** Symmetric weight-code limit for a proxy bit width (INT4, INT6, INT8). */
+export function weightLimit(bits: number): number {
+  if (bits !== 4 && bits !== 6 && bits !== 8) throw new DomainError('bits must be 4, 6 or 8')
+  return 2 ** (bits - 1) - 1
+}
+
+/**
+ * The proxy integer dot stays inside signed INT32 when d * limit * X_LIMIT < 2^31:
+ * INT6 (limit 31) allows d = 2048 (2048 * 31 * 16383 = 1,040,123,904), INT8
+ * (limit 127) only d = 1024 (2,130,576,384). Contract v2.
+ */
+export function proxyFitsInt32(d: number, limit: number): boolean {
+  return d * limit * X_LIMIT < 2 ** 31
+}
+
+/**
+ * Pack signed 6-bit codes (-32..31) four per three bytes, little-endian bit
+ * order. `n` must be a multiple of 4 (d % 32 == 0 in the contract).
+ */
+export function packInt6(codes: Int8Array, off: number, n: number, out: Uint8Array, outOff = 0): void {
+  if (n % 4 !== 0) throw new DomainError('INT6 packing needs a multiple of 4 codes')
+  for (let i = 0; i < n; i += 4) {
+    const c0 = codes[off + i]! & 63
+    const c1 = codes[off + i + 1]! & 63
+    const c2 = codes[off + i + 2]! & 63
+    const c3 = codes[off + i + 3]! & 63
+    const v = c0 | (c1 << 6) | (c2 << 12) | (c3 << 18)
+    const o = outOff + (i >> 2) * 3
+    out[o] = v & 0xff
+    out[o + 1] = (v >>> 8) & 0xff
+    out[o + 2] = (v >>> 16) & 0xff
+  }
+}
+
+/** Unpack INT6 codes produced by packInt6 (sign-extended). */
+export function unpackInt6(bytes: Uint8Array, off: number, n: number, out: Int8Array, outOff = 0): void {
+  if (n % 4 !== 0) throw new DomainError('INT6 unpacking needs a multiple of 4 codes')
+  const sext = (x: number) => (x >= 32 ? x - 64 : x)
+  for (let i = 0; i < n; i += 4) {
+    const o = off + (i >> 2) * 3
+    const v = bytes[o]! | (bytes[o + 1]! << 8) | (bytes[o + 2]! << 16)
+    out[outOff + i] = sext(v & 63)
+    out[outOff + i + 1] = sext((v >>> 6) & 63)
+    out[outOff + i + 2] = sext((v >>> 12) & 63)
+    out[outOff + i + 3] = sext((v >>> 18) & 63)
+  }
+}
+
+/** Bytes of a packed INT6 proxy over v*d codes. */
+export function int6Bytes(v: number, d: number): number {
+  return ((v * d) * 3) / 4
+}
 
 export class DomainError extends Error {
   constructor(message: string) {

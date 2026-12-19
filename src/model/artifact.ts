@@ -29,6 +29,8 @@ export interface ArtifactMeta {
   v: number
   d: number
   packing: 'bf16' | 'fp16'
+  /** proxy code width (4, 6 or 8); absent in the INT8 prototype artifacts */
+  bits?: number
   steps: number
   prompts: string[]
   shortlist: number[]
@@ -109,6 +111,7 @@ export async function loadArtifact(base: string, io: ArtifactIo = fetchIo, onSta
     new Uint16Array(packed),
     new Int8Array(i8),
     new Float64Array(normsBuf),
+      (meta.bits ?? 8) as 4 | 6 | 8,
   )
   const positions = meta.fixtures.positions
   const vectorsFlat = new Float32Array(fixturesBuf, 0, positions * d)

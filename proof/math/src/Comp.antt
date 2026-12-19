@@ -21,7 +21,7 @@ from RattleIeee.Float use Format, binary64
 from RattleFloats.Value use fl, unit_error, underflow_error
 from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
-from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, row_boundD, gamma37, gammaD, d37_lt, u
+from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, row_boundD, row_boundD69, gamma37, gammaD, d37_lt, d69_lt, u
 from CertHeadMath.Norm use fl_zero, u64, e064, normVal, normVal_nonneg, normVal_le, norm_dominates, VecOk, B2
 from CertHeadMath.Ref use refTree, refTree_exact, refTree_mag, refTree_depth, ref_bound, zipmul, nthQ, sumn, absL, sqsum_absL, dot_absL
 
@@ -127,7 +127,7 @@ pub row_bound :
     (t : ETree) (w x wq xq : List ℚ) (orig_w err_w approx_w orig_x err_x center R : ℚ)
     (gamma gammaR : ℚ)
     → 𝟘 ≤ gamma → 𝟘 ≤ gammaR → gamma ≤ gammaR * (𝟙 + 1 // (2 ^ 50))
-    → close (gamma * mag t + 1 // (2 ^ 112)) (eval t) (exact t)
+    → close (gamma * mag t + 1 // (2 ^ 80)) (eval t) (exact t)
     → length w ≡ length x → length w ≡ length wq → length w ≡ length xq
     → exact t ≡ dot w x
     → mag t ≤ orig_w * orig_x
@@ -138,13 +138,13 @@ pub row_bound :
     → sqsum x ≤ orig_x * orig_x
     → sqsum (subv x xq) ≤ err_x * err_x
     → abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center
-    → ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112) ≤ R
+    → ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80) ≤ R
     → abs (eval t - center) ≤ R
 row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
     hg hgR hrel hclose hwx hww hwq hdot hmag how hew haw hox hex hsw hswq hswq' hx hxq hcenter hR =
-    let terr : abs (eval t - exact t) ≤ gamma * mag t + 1 // (2 ^ 112) =
-        abs_of_close (gamma * mag t + 1 // (2 ^ 112)) (eval t) (exact t) hclose in
-    let p1 : abs (eval t - exact t) ≤ gamma * orig_w * orig_x + 1 // (2 ^ 112) =
+    let terr : abs (eval t - exact t) ≤ gamma * mag t + 1 // (2 ^ 80) =
+        abs_of_close (gamma * mag t + 1 // (2 ^ 80)) (eval t) (exact t) hclose in
+    let p1 : abs (eval t - exact t) ≤ gamma * orig_w * orig_x + 1 // (2 ^ 80) =
         lin (terr & (hg ✕ hmag)) (reify atom) unfold follows in tt in
     let len_ww : length (subv w wq) ≡ length w = len_subv w wq hww in
     let len_wwx : length (subv w wq) ≡ length x = len_ww ∙ hwx in
@@ -184,15 +184,15 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
             abs (eval t - exact t) + abs (dot w x - dot wq x) + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (s2 & t4) (reify atom) unfold follows in tt in
     let q1 : abs (eval t - center) ≤
-            gamma * orig_w * orig_x + 1 // (2 ^ 112) + abs (dot w x - dot wq x)
+            gamma * orig_w * orig_x + 1 // (2 ^ 80) + abs (dot w x - dot wq x)
             + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (s3 & p1) (reify atom) unfold follows in tt in
     let q2 : abs (eval t - center) ≤
-            gamma * orig_w * orig_x + 1 // (2 ^ 112) + err_w * orig_x
+            gamma * orig_w * orig_x + 1 // (2 ^ 80) + err_w * orig_x
             + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
         lin (q1 & p2) (reify atom) unfold follows in tt in
     let q3 : abs (eval t - center) ≤
-            gamma * orig_w * orig_x + 1 // (2 ^ 112) + err_w * orig_x
+            gamma * orig_w * orig_x + 1 // (2 ^ 80) + err_w * orig_x
             + approx_w * err_x + abs (dot wq xq - center) =
         lin (q2 & p3) (reify atom) unfold follows in tt in
     let hrel_fact : 𝟘 ≤ gammaR * (𝟙 + 1 // (2 ^ 50)) - gamma = lin (hrel) (reify atom) unfold follows in tt in
@@ -208,7 +208,7 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
         mul_nonneg _ _ (mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt))
             (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
     let total : abs (eval t - center) ≤
-            ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112) =
+            ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 80) =
         lin (q3 & p4 & prod1) (reify atom) unfold follows in tt in
     let g1 : 𝟘 ≤ gammaR * orig_w = mul_nonneg _ _ hgR how in
     let g2 : 𝟘 ≤ gammaR * orig_w + err_w = lin (g1 & hew) (reify atom) unfold follows in tt in
@@ -222,14 +222,14 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
         lin (mul_nonneg _ _ hew hox & g4 & g5) (reify atom) unfold follows in tt in
     let half51 : 𝟘 ≤ 1 // (2 ^ 50) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
     let small : 𝟘 ≤ 1 // (2 ^ 35) - 1 // (2 ^ 50) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
-    let step1 : ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112)
-            ≤ ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112) =
+    let step1 : ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 80)
+            ≤ ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80) =
         lin (X_nn & rest_nn & half51 & small & (X_nn ✕ small) & (rest_nn ✕ half51)) (reify atom) unfold follows in tt in
     ≤_trans (abs (eval t - center))
-        (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
+        (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80))
         R (≤_trans (abs (eval t - center))
-            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112))
-            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
+            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 80))
+            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80))
             total step1) hR
 
 -- ---- the fp64 centre rounding
@@ -418,8 +418,8 @@ radR gamma ow ew ox aw ex center =
 pub radius_dominates :
     (gamma ow ew aw ox ex center : ℚ) →
     𝟘 ≤ gamma → 𝟘 ≤ ow → 𝟘 ≤ ew → 𝟘 ≤ aw → 𝟘 ≤ ox → 𝟘 ≤ ex →
-    gamma ≤ 𝟙 → ow ≤ nat (2 ^ 30) → ew ≤ nat (2 ^ 30) → aw ≤ nat (2 ^ 30) → ox ≤ nat (2 ^ 30) → ex ≤ nat (2 ^ 30) →
-    ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112)
+    gamma ≤ 𝟙 → ow ≤ nat (2 ^ 31) → ew ≤ nat (2 ^ 31) → aw ≤ nat (2 ^ 31) → ox ≤ nat (2 ^ 31) → ex ≤ nat (2 ^ 31) →
+    ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80)
         ≤ radR gamma ow ew ox aw ex center
 radius_dominates gamma ow ew aw ox ex center hg how hew haw hox hex hg1 how30 hew30 haw30 hox30 hex30 =
     let t1 = rad0 gamma ow in
@@ -467,7 +467,7 @@ radius_dominates gamma ow ew aw ox ex center hg how hew haw hox hex hg1 how30 he
     let f3 : abs (t3 - t2 * ox) ≤ u64 * (t2 * ox) + e064 =
         subst (λ z. abs (t3 - t2 * ox) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t2 * ox) t2ox_nn)
             (fl_abs_error binary64 (t2 * ox)) in
-    let gapox : 𝟘 ≤ nat (2 ^ 30) - ox = lin (hox30) (reify atom) unfold follows in tt in
+    let gapox : 𝟘 ≤ nat (2 ^ 31) - ox = lin (hox30) (reify atom) unfold follows in tt in
     let u2_nn : 𝟘 ≤ u64 * u64 = mul_nonneg _ _ u64_nn u64_nn in
     let three_m : 𝟘 ≤ nat 3 - u64 = lin (u64_le) (reify atom) unfold follows in tt in
     let g3 : t2 * ox * (𝟙 - u64) - e064 ≤ t3 =
@@ -566,7 +566,7 @@ radius_dominates gamma ow ew aw ox ex center hg how hew haw hox hex hg1 how30 he
               & (u2_nn ✕ (b0_nn ✕ sC_nn)) & (one_m ✕ s8) & (K_nn ✕ u64_nn) & b0_nn & one_m & u64_nn & e0_nn)
             (reify atom) unfold follows in tt in
     -- T is above 2^-112 + 20K
-    let T_low : 1 // (2 ^ 112) + nat 20 * K ≤ tinyC * (𝟙 - u64) =
+    let T_low : 1 // (2 ^ 80) + nat 20 * K ≤ tinyC * (𝟙 - u64) =
         let ff = fl_abs_error binary64 (1 // (10 ^ 19)) in
         let ab : abs (1 // (10 ^ 19)) ≡ 1 // (10 ^ 19) =
             abs_of_nonneg ℚ_algebra (1 // (10 ^ 19)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
@@ -610,7 +610,7 @@ gamma37_le1 =
 
 -- mag t <= normVal w * normVal x (Cauchy-Schwarz on the magnitudes)
 mag_le : (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w →
-    nle (length w) 1024 → VecOk B2 w → VecOk B2 x →
+    nle (length w) 2048 → VecOk B2 w → VecOk B2 x →
     mag (refTree w x m) ≤ normVal w * normVal x
 mag_le w x m hw hx hlen okw okx =
     let P = zipmul w x in
@@ -628,7 +628,7 @@ mag_le w x m hw hx hlen okw okx =
     let ow_nn : 𝟘 ≤ normVal w = normVal_nonneg w in
     let ox_nn : 𝟘 ≤ normVal x = normVal_nonneg x in
     let nw : sqsum w ≤ normVal w * normVal w = norm_dominates w hlen okw in
-    let nx : sqsum x ≤ normVal x * normVal x = norm_dominates x (subst (λ z. nle z 1024) (sym hx) hlen) okx in
+    let nx : sqsum x ≤ normVal x * normVal x = norm_dominates x (subst (λ z. nle z 2048) (sym hx) hlen) okx in
     let le2 : sqsum w * sqsum x ≤ (normVal w * normVal x) * (normVal w * normVal x) =
         let m1 : sqsum w * sqsum x ≤ (normVal w * normVal w) * sqsum x =
             mul_mono ℚ_algebra (sqsum w) (normVal w * normVal w) (sqsum x) (sqsum_nonneg x) nw in
@@ -650,10 +650,10 @@ mag_le w x m hw hx hlen okw okx =
     ≤_of_squares ℚ_algebra (mag (refTree w x m)) (normVal w * normVal x)
         (mul_nonneg _ _ ow_nn ox_nn) sq_le'
 
-refTree_depth_lt : (w x : List ℚ) (m : ℕ) → nle m 32 → nle (depth (refTree w x m)) 37
+refTree_depth_lt : (w x : List ℚ) (m : ℕ) → nle m 64 → nle (depth (refTree w x m)) 69
 refTree_depth_lt w x m hm =
-    let e : nle (suc (suc (suc (suc (suc m))))) 37 = omega hm in
-    subst (λ z. nle z 37) (sym (refTree_depth w x m)) e
+    let e : nle (suc (suc (suc (suc (suc m))))) 69 = omega hm in
+    subst (λ z. nle z 69) (sym (refTree_depth w x m)) e
 
 -- the certified row bound: the reference FP32 score of one row lies within the
 -- computed fp64 radius of the proxy centre
@@ -674,7 +674,7 @@ gammaD_nonneg D hlt =
 -- the certified row bound at D = m + 5 with the runtime gamma gammaR
 pub row_certified :
     (w x qw qx : List ℚ) (m : ℕ) (sw sx center gammaR : ℚ) →
-    length w ≡ nmul 32 m → length x ≡ length w → nle m 32 →
+    length w ≡ nmul 32 m → length x ≡ length w → nle m 64 →
     length qw ≡ length w → length qx ≡ length w →
     VecOk B2 w → VecOk B2 x → VecOk B2 (smul sw qw) → VecOk B2 (smul sx qx) →
     VecOk B2 (subv w (smul sw qw)) → VecOk B2 (subv x (smul sx qx)) →
@@ -688,18 +688,18 @@ pub row_certified :
 row_certified w x qw qx m sw sx center gammaR hw hx hm hqw hqx okw okx okwq okxq okdw okdx hcenter hP hP31 hsx hsw hgR hgR1 hrel =
     let wq = smul sw qw in
     let xq = smul sx qx in
-    let hlen : nle (length w) 1024 = omega (hw, hm) in
-    let hlenx : nle (length x) 1024 = subst (λ z. nle z 1024) (sym hx) hlen in
+    let hlen : nle (length w) 2048 = omega (hw, hm) in
+    let hlenx : nle (length x) 2048 = subst (λ z. nle z 2048) (sym hx) hlen in
     let lwq : length wq ≡ length w = len_smul sw qw ∙ hqw in
     let lxq : length xq ≡ length w = len_smul sx qx ∙ hqx in
     let lwqx : length wq ≡ length x = lwq ∙ sym hx in
     let lxqx : length xq ≡ length x = lxq ∙ sym hx in
-    let hlen_wq : nle (length wq) 1024 = subst (λ z. nle z 1024) (sym lwq) hlen in
-    let hlen_xq : nle (length xq) 1024 = subst (λ z. nle z 1024) (sym lxq) hlen in
+    let hlen_wq : nle (length wq) 2048 = subst (λ z. nle z 2048) (sym lwq) hlen in
+    let hlen_xq : nle (length xq) 2048 = subst (λ z. nle z 2048) (sym lxq) hlen in
     let ldw : length (subv w wq) ≡ length w = len_subv w wq (sym lwq) in
     let ldx : length (subv x xq) ≡ length x = len_subv x xq (sym lxqx) in
-    let hlen_dw : nle (length (subv w wq)) 1024 = subst (λ z. nle z 1024) (sym ldw) hlen in
-    let hlen_dx : nle (length (subv x xq)) 1024 = subst (λ z. nle z 1024) (sym ldx) hlenx in
+    let hlen_dw : nle (length (subv w wq)) 2048 = subst (λ z. nle z 2048) (sym ldw) hlen in
+    let hlen_dx : nle (length (subv x xq)) 2048 = subst (λ z. nle z 2048) (sym ldx) hlenx in
     let b_w : sqsum w ≤ normVal w * normVal w = norm_dominates w hlen okw in
     let b_x : sqsum x ≤ normVal x * normVal x = norm_dominates x hlenx okx in
     let b_wq : sqsum wq ≤ normVal wq * normVal wq = norm_dominates wq hlen_wq okwq in
@@ -710,25 +710,25 @@ row_certified w x qw qx m sw sx center gammaR hw hx hm hqw hqx okw okx okwq okxq
     let cc : abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center =
         centre_close qw qx sw sx center (hqw ∙ sym hqx) hcenter hP hP31 hsx hsw in
     let D : ℕ = nadd m 5 in
-    let h37 : nle D 37 = omega hm in
+    let h69 : nle D 69 = omega hm in
     let hlt : nat D * u < 𝟙 =
-        let nm : nat D ≤ nat 37 = nat_mono D 37 h37 in
-        let mm : nat D * u ≤ nat 37 * u = mul_mono ℚ_algebra (nat D) (nat 37) u u_nn nm in
-        lin (d37_lt & mm) (reify atom) unfold follows in tt in
+        let nm : nat D ≤ nat 69 = nat_mono D 69 h69 in
+        let mm : nat D * u ≤ nat 69 * u = mul_mono ℚ_algebra (nat D) (nat 69) u u_nn nm in
+        lin (d69_lt & mm) (reify atom) unfold follows in tt in
     let hgD : 𝟘 ≤ gammaD D = gammaD_nonneg D hlt in
     let t = refTree w x m in
-    let tb : close (gammaD D * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112)) (eval t) (dot w x) =
+    let tb : close (gammaD D * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 80)) (eval t) (dot w x) =
         ref_bound w x m hw hx hm in
-    let tb1 : close (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) (dot w x) =
-        subst (λ z. close (gammaD D * z + 1 // (2 ^ 112)) (eval t) (dot w x)) (sym (refTree_mag w x m hw hx)) tb in
-    let tb2 : close (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) (exact t) =
-        subst (λ z. close (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) z) (sym (refTree_exact w x m hw hx)) tb1 in
+    let tb1 : close (gammaD D * mag t + 1 // (2 ^ 80)) (eval t) (dot w x) =
+        subst (λ z. close (gammaD D * z + 1 // (2 ^ 80)) (eval t) (dot w x)) (sym (refTree_mag w x m hw hx)) tb in
+    let tb2 : close (gammaD D * mag t + 1 // (2 ^ 80)) (eval t) (exact t) =
+        subst (λ z. close (gammaD D * mag t + 1 // (2 ^ 80)) (eval t) z) (sym (refTree_exact w x m hw hx)) tb1 in
     let ow : ℚ = normVal w in
     let ew : ℚ = normVal (subv w wq) in
     let ox : ℚ = normVal x in
     let aw : ℚ = normVal wq in
     let ex : ℚ = normVal (subv x xq) in
-    let rd : ((gammaR * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112)
+    let rd : ((gammaR * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 80)
             ≤ radR gammaR ow ew ox aw ex center =
         radius_dominates gammaR ow ew aw ox ex center hgR (normVal_nonneg w)
             (normVal_nonneg (subv w wq)) (normVal_nonneg wq) (normVal_nonneg x) (normVal_nonneg (subv x xq))

@@ -102,3 +102,40 @@ center as `score`; `incumbentTies` drops the `i < best` tie rule in step 4.
 The transformer body, GPU execution, sampling, training and parity with arbitrary inference
 engines. The certificate covers the head step given a supported hidden vector; changing body
 weights changes the input (see the 4-bit body experiment in the report).
+
+## 9. Extension v2 — LFM3-1.7B: width 2,048, INT6 proxy, 64-block reduction
+
+The LFM3-1.7B target (`docs/proposal-04-certhead.md`) keeps every rule of v1 and changes
+three numbers: the width limit, the proxy bit width and the block count.
+
+| | v1 | v2 (LFM3-1.7B) |
+|---|---|---|
+| width `d` | `d ≤ 1024` (32 blocks) | `d ≤ 2048` (64 blocks), `d % 32 == 0` |
+| proxy codes | INT8 (±127) or INT4 (±15) | **INT6 (±31)**, still INT8/INT4 where they fit |
+| activation codes | INT16 (±16,383) | same |
+| reduction depth `D = d/32 + 5` | `D ≤ 37` | `D ≤ 69` |
+
+- **Shape and domain.** `d % 32 == 0`, `d ≤ 2048`, `v ≥ 1`, `v·d ≤ 2^31 − 1`. Input domain
+  unchanged: `|x_i| ≤ 2^20` and (`x_i = 0` or `|x_i| ≥ 2^-40`); the packed head is BF16 (tied
+  embeddings) or FP16, decoded exactly.
+- **INT6 proxy packing.** Per row: `scale_w = f32(peak_w / 31)` (1 if `peak_w = 0`), codes
+  `q_w = clamp(rne(w / scale_w), −31, 31)`. Codes are packed four per three bytes, 6-bit
+  two's complement, little-endian bit order (`packInt6` / `unpackInt6` in
+  `src/certhead/quantize.ts`); `v·d·3/4` bytes for the proxy (`196.6 MB` for 128,000 × 2,048).
+  Norms `‖w‖`, `‖ŵ‖`, `‖w−ŵ‖` in fp64, each `× SLACK = 1.0000000001`.
+- **Integer dot.** `|Σ q_w[i]·q_x[i]| ≤ d·limit·16383` must stay below `2^31`:
+  INT6 at `d = 2048` gives `1,040,123,904` (fits); INT8 at `d = 2048` would give
+  `4,261,152,768` (overflow) and is rejected (`DomainError` in TS, `null` from
+  `create_head` in C++). INT8 therefore remains limited to `d ≤ 1024`.
+- **Reference scorer.** The v1 FP32 reduction unchanged, over `d/32` blocks of 32:
+  four 8-lane FMA streams, `(a+b)+(c+e)`, then the 8→4→2→1 fold. Depth `D = d/32 + 5 ≤ 69`.
+- **Centre, radius, upper bound.** Same formulas with `γ = gu/(1 − gu)`,
+  `gu = D·2^-24` at the actual `D` (not a fixed 37); `SLACK` and `TINY = 1e-19` unchanged.
+- **Decision rule.** Unchanged: seed = argmax centre (lowest ID on ties); rescore the seed;
+  keep `i ≠ seed` with `upper_i ≥ score` (ties kept); fallback to the dense pass when more
+  than `v/8` survive; lowest-ID argmax of the rescored rows.
+- **Proof status for v2.** The AnTT row bound is proved at `γ_D` for any `D ≤ 69`
+  (`gammaD`, `closed_le_D`, `row_boundD`, tail `2^-80`), the norm domination for lists up to
+  2,048 entries (`norm_dominates`, `VecOk`), and the selection layer for integer dots up to
+  `1,040,123,904`. The Rattle `proxy_dot` contract is extended to `d = 2048`, weight limit 31.
+  The open model links of §7 apply unchanged.

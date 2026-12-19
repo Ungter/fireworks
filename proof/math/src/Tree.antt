@@ -761,3 +761,79 @@ row_boundD t D hD hlt h37 =
         (tree_error t)
         (≤_trans (bound t) (closed t) (gammaD D * mag t + 1 // (2 ^ 112))
             (bound_le_closed t) (closed_le_D t D hD hlt h37))
+
+-- ---- D <= 69 (width 2048, contract v2): the e0 tail is 2^-80
+
+d69_lt_aux : (x : ℚ) → 𝟘 ≤ x → nat 69 * u < 𝟙
+d69_lt_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h g. refute (h & g) unfold follows in tt
+
+pub d69_lt : nat 69 * u < 𝟙
+d69_lt = d69_lt_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+d69_half_aux : (x : ℚ) → 𝟘 ≤ x → nat 69 * u * nat 2 ≤ 𝟙
+d69_half_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+d69_half : nat 69 * u * nat 2 ≤ 𝟙
+d69_half = d69_half_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+Q69_le_two : Q 69 ≤ nat 2
+Q69_le_two =
+    let b = Q_bernoulli 69 d69_lt in
+    let hq : 𝟘 ≤ Q 69 = ≤_trans 𝟘 𝟙 (Q 69) zero-le-one (Q_one 69) in
+    let hc : 1 // 2 ≤ 𝟙 - nat 69 * u = half_of_le (nat 69 * u) d69_half in
+    let step : Q 69 * (1 // 2) ≤ Q 69 * (𝟙 - nat 69 * u) =
+        mul_le_mul (Q 69) (Q 69) (1 // 2) (𝟙 - nat 69 * u) hq (≤_refl ℚ_algebra (Q 69))
+            (//_nonneg 1 2) hc in
+    two_of_half (Q 69) (≤_trans (Q 69 * (1 // 2)) (Q 69 * (𝟙 - nat 69 * u)) 𝟙 step b)
+
+tiny_80_aux : (x : ℚ) → 𝟘 ≤ x → nat (2 ^ 69) * nat 2 * e0 ≤ 1 // (2 ^ 80)
+tiny_80_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h. lin h unfold follows in tt
+
+tiny_80 : nat (2 ^ 69) * nat 2 * e0 ≤ 1 // (2 ^ 80)
+tiny_80 = tiny_80_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+e0_tail_69 : (P 69 - 𝟙) * Q 69 * e0 ≤ 1 // (2 ^ 80)
+e0_tail_69 =
+    let q0 : 𝟘 ≤ Q 69 = ≤_trans 𝟘 𝟙 (Q 69) zero-le-one (Q_one 69) in
+    let p1 : P 69 ≤ nat (2 ^ 69) = ≤_of_≡ ℚ_algebra (P 69) (nat (2 ^ 69)) (P_pow 69) in
+    let psub : P 69 - 𝟙 ≤ nat (2 ^ 69) =
+        ≤_trans (P 69 - 𝟙) (P 69) (nat (2 ^ 69)) (sub_le_self (P 69)) p1 in
+    let p0 : 𝟘 ≤ P 69 - 𝟙 = sub_nonneg 𝟙 (P 69) (P_one 69) in
+    let e2 : (P 69 - 𝟙) * Q 69 ≤ nat (2 ^ 69) * nat 2 =
+        mul_le_mul (P 69 - 𝟙) (nat (2 ^ 69)) (Q 69) (nat 2) p0 psub q0 Q69_le_two in
+    let e3 : (P 69 - 𝟙) * Q 69 * e0 ≤ nat (2 ^ 69) * nat 2 * e0 =
+        mul_le_mul ((P 69 - 𝟙) * Q 69) (nat (2 ^ 69) * nat 2) e0 e0
+            (mul_nonneg (P 69 - 𝟙) (Q 69) p0 q0) e2 e0_nonneg (≤_refl ℚ_algebra e0) in
+    ≤_trans ((P 69 - 𝟙) * Q 69 * e0) (nat (2 ^ 69) * nat 2 * e0) (1 // (2 ^ 80)) e3 tiny_80
+
+e0_tail_le69 : (D : ℕ) → nle D 69 → (P D - 𝟙) * Q D * e0 ≤ 1 // (2 ^ 80)
+e0_tail_le69 D hD =
+    let pm : P D ≤ P 69 = P_mono D 69 hD in
+    let qm : Q D ≤ Q 69 = Q_mono D 69 hD in
+    let p0 : 𝟘 ≤ P D - 𝟙 = sub_nonneg 𝟙 (P D) (P_one D) in
+    let q0 : 𝟘 ≤ Q D = ≤_trans 𝟘 𝟙 (Q D) zero-le-one (Q_one D) in
+    let psub : P D - 𝟙 ≤ P 69 - 𝟙 = sub_le_sub (P D) (P 69) 𝟙 pm in
+    let m1 : (P D - 𝟙) * Q D ≤ (P 69 - 𝟙) * Q 69 =
+        mul_le_mul (P D - 𝟙) (P 69 - 𝟙) (Q D) (Q 69) p0 psub q0 qm in
+    let m2 : (P D - 𝟙) * Q D * e0 ≤ (P 69 - 𝟙) * Q 69 * e0 =
+        mul_le_mul ((P D - 𝟙) * Q D) ((P 69 - 𝟙) * Q 69) e0 e0
+            (mul_nonneg (P D - 𝟙) (Q D) p0 q0) m1 e0_nonneg (≤_refl ℚ_algebra e0) in
+    ≤_trans ((P D - 𝟙) * Q D * e0) ((P 69 - 𝟙) * Q 69 * e0) (1 // (2 ^ 80)) m2 e0_tail_69
+
+closed_le_D69 : (t : ETree) (D : ℕ) → nle (depth t) D → nat D * u < 𝟙 → nle D 69 →
+    closed t ≤ gammaD D * mag t + 1 // (2 ^ 80)
+closed_le_D69 t D hD hlt h69 =
+    let g = closed_le_gamma t D hD hlt in
+    let g2 : gammaD D * mag t + (P D - 𝟙) * Q D * e0 ≤ gammaD D * mag t + 1 // (2 ^ 80) =
+        add_le_add_left (gammaD D * mag t) ((P D - 𝟙) * Q D * e0) (1 // (2 ^ 80)) (e0_tail_le69 D h69) in
+    ≤_trans (closed t) (gammaD D * mag t + (P D - 𝟙) * Q D * e0)
+        (gammaD D * mag t + 1 // (2 ^ 80)) g g2
+
+-- the row bound at depth D <= 69 (contract v2)
+pub row_boundD69 : (t : ETree) (D : ℕ) → nle (depth t) D → nat D * u < 𝟙 → nle D 69 →
+    close (gammaD D * mag t + 1 // (2 ^ 80)) (eval t) (exact t)
+row_boundD69 t D hD hlt h69 =
+    close_mono (bound t) (gammaD D * mag t + 1 // (2 ^ 80)) (eval t) (exact t)
+        (tree_error t)
+        (≤_trans (bound t) (closed t) (gammaD D * mag t + 1 // (2 ^ 80))
+            (bound_le_closed t) (closed_le_D69 t D hD hlt h69))

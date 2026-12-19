@@ -13,9 +13,13 @@ namespace {
 using std::vector;
 constexpr double slack = 1.0000000001;
 constexpr double tiny = 1e-19;
-constexpr int max_width = 1024;
+// Contract v2: width up to 2048 (LFM3-1.7B) with an INT6 proxy (limit 31):
+// 2048 * 31 * 16383 = 1,040,123,904 < INT32_MAX. INT8 (limit 127) is only
+// supported up to width 1024 (2048 * 127 * 16383 overflows INT32).
+constexpr int max_width = 2048;
 constexpr int x_limit = 16383;
-static_assert(max_width * 127 * x_limit < INT32_MAX);
+constexpr int w_limit(int bits) { return (1 << (bits - 1)) - 1; }
+static_assert(max_width * w_limit(6) * x_limit < INT32_MAX);
 
 struct Norms { double scale, original, approx, error; };
 
@@ -161,7 +165,9 @@ struct Head {
 // Local trusted fixtures only. One head per thread. No pointer is retained from Python.
 extern "C" void *create_head(const float *w, int v, int d, int bf16, int bits) {
     if (!w || v <= 0 || d <= 0 || d > max_width || d%32 || v > INT32_MAX/d ||
-        (bits != 8 && bits != 4) || (_mm_getcsr() & 0xe040)) return nullptr;
+        (bits != 8 && bits != 6 && bits != 4) || (_mm_getcsr() & 0xe040)) return nullptr;
+    // the proxy integer dot must fit signed INT32: d * limit * x_limit < 2^31
+    if (int64_t(d) * w_limit(bits) * x_limit >= INT32_MAX) return nullptr;
     try { return new Head(w, v, d, bf16, bits); } catch (...) { return nullptr; }
 }
 extern "C" void destroy_head(void *p) { delete static_cast<Head *>(p); }

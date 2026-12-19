@@ -8,7 +8,9 @@ import {
   f32ToBf16,
   f32ToFp16,
   fp16ToF32,
+  packInt6,
   rne,
+  unpackInt6,
 } from '../src/certhead/index.ts'
 
 function mulberry32(seed: number): () => number {
@@ -162,6 +164,53 @@ test('random heads and vectors: screened decision always equals dense', () => {
       }
     }
   }
+})
+
+test('contract v2: INT6 packing roundtrip, width 2048, INT32 proxy bound', () => {
+  // INT6 pack/unpack: every signed code in [-32, 31]
+  const n = 64
+  const codes = new Int8Array(n)
+  for (let i = 0; i < n; i++) codes[i] = ((i * 7) % 64) - 32
+  const bytes = new Uint8Array((n * 3) / 4)
+  packInt6(codes, 0, n, bytes, 0)
+  const back = new Int8Array(n)
+  unpackInt6(bytes, 0, n, back, 0)
+  assert.deepEqual(Array.from(back), Array.from(codes))
+  assert.throws(() => packInt6(new Int8Array(6), 0, 6, new Uint8Array(5)), DomainError)
+
+  // width 2048: INT6 proxy is admitted, INT8 proxy would overflow INT32 and is rejected
+  const v = 8
+  const d = 2048
+  const rand = mulberry32(2048)
+  const w = roundTo(randn(rand, v * d), true)
+  for (let j = 0; j < d; j++) {
+    w[j] = 1
+    w[d + j] = -1
+  }
+  const head6 = CertHead.fromFloat32(w, v, d, true, 6)
+  assert.equal(head6.bits, 6)
+  assert.equal(head6.limit, 31)
+  assert.equal(head6.packedInt6().length, (v * d * 3) / 4)
+  for (let k = 0; k < 6; k++) {
+    const x = randn(rand, d)
+    const res = head6.screen(x, { audit: true })
+    assert.equal(res.audit!.violations, 0)
+    assert.equal(res.token, head6.dense(x))
+  }
+  assert.throws(() => CertHead.fromFloat32(w, v, d, true, 8), DomainError)
+  // INT8 still works at width 1024
+  const w8 = new Float32Array(v * 1024).fill(1)
+  assert.doesNotThrow(() => CertHead.fromFloat32(w8, v, 1024, true, 8))
+  // width above 2048 is out of the contract
+  assert.throws(() => CertHead.fromFloat32(new Float32Array(v * 2080), v, 2080, true, 6), DomainError)
+  // denseDot at width 2048: the 64-block reduction still sums exactly for powers of two
+  const ww = new Uint16Array(d)
+  const xx = new Float32Array(d)
+  for (let j = 0; j < d; j++) {
+    ww[j] = f32ToBf16(1)
+    xx[j] = 1
+  }
+  assert.equal(denseDot(ww, 0, xx, d, true), 2048)
 })
 
 test('packing exactness is enforced, not rounded', () => {
