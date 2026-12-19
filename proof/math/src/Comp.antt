@@ -3,7 +3,7 @@
 
 -- The composition: |eval t - center| <= radius for one row.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌≤◌ as nle
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌*◌ as nmul, ◌≤◌ as nle
 from reals.Rational.Rat use nat, abs, neg, inv, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from reals.Rational.RatLaws use
     add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
@@ -22,7 +22,8 @@ from RattleFloats.Value use fl, unit_error, underflow_error
 from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
 from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, d37_lt, u
-from CertHeadMath.Norm use fl_zero, u64, e064
+from CertHeadMath.Norm use fl_zero, u64, e064, normVal, normVal_nonneg, normVal_le, norm_dominates, VecOk, B2
+from CertHeadMath.Ref use refTree, refTree_exact, refTree_mag, refTree_depth, zipmul, nthQ, sumn, absL, sqsum_absL, dot_absL
 
 -- pointwise difference of two lists
 abbrev pub subv : List ℚ → List ℚ → List ℚ
@@ -556,5 +557,139 @@ radius_dominates gamma ow ew aw ox ex center hg how hew haw hox hex hg1 how30 he
     let one7 : 𝟘 ≤ 𝟙 - nat 7 * u64 = lin (u64_le) (reify atom) unfold follows in tt in
     lin (s9 & sC_low & T_low & ((sC_low ✕ one7) ✕ b0_nn) & sC_nn & b0_nn & u64_le & u64_nn & one_m & K_nn)
         (reify atom) unfold follows in tt
+
+-- ---- the certified row bound, end to end
+
+len_smul : (a : ℚ) (L : List ℚ) → length (smul a L) ≡ length L
+len_smul a [] = refl
+len_smul a (x ∷ x1) = ap suc (len_smul a x1)
+
+len_absL : (L : List ℚ) → length (absL L) ≡ length L
+len_absL [] = refl
+len_absL (x ∷ x1) = ap suc (len_absL x1)
+
+u_nn : 𝟘 ≤ u
+u_nn = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+one_mul_ring : (x : ℚ) → 𝟙 * x ≡ x
+one_mul_ring x = ring (reify atom) (unfold alike in tt)
+
+gamma37_le1 : gamma37 ≤ 𝟙
+gamma37_le1 =
+    let hpos : 𝟘 < 𝟙 - nat 37 * u = lin (d37_lt) (reify atom) unfold follows in tt in
+    let hne : ¬ (𝟙 - nat 37 * u ≡ 𝟘) = λ e. subst (λ z. 𝟘 < z) e hpos (≤_refl ℚ_algebra 𝟘) in
+    let mi : (𝟙 - nat 37 * u) * inv (𝟙 - nat 37 * u) ≡ 𝟙 = mul-inv (𝟙 - nat 37 * u) hne in
+    let prod : gamma37 * (𝟙 - nat 37 * u) ≡ nat 37 * u =
+        let a1 : gamma37 * (𝟙 - nat 37 * u)
+                ≡ (nat 37 * u) * (inv (𝟙 - nat 37 * u) * (𝟙 - nat 37 * u)) = ring (reify atom) (unfold alike in tt) in
+        a1 ∙ ap (λ z. nat 37 * u * z) (mul_comm (inv (𝟙 - nat 37 * u)) (𝟙 - nat 37 * u) ∙ mi)
+           ∙ mul-one (nat 37 * u) in
+    let le : gamma37 * (𝟙 - nat 37 * u) ≤ 𝟙 * (𝟙 - nat 37 * u) =
+        subst (λ z. gamma37 * (𝟙 - nat 37 * u) ≤ z) (sym (one_mul_ring (𝟙 - nat 37 * u)))
+            (subst (λ z. z ≤ 𝟙 - nat 37 * u) (sym prod) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt)) in
+    mul_cancel ℚ_algebra gamma37 𝟙 (𝟙 - nat 37 * u) hpos le
+
+-- mag t <= normVal w * normVal x (Cauchy-Schwarz on the magnitudes)
+mag_le : (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w →
+    nle (length w) 1024 → VecOk B2 w → VecOk B2 x →
+    mag (refTree w x m) ≤ normVal w * normVal x
+mag_le w x m hw hx hlen okw okx =
+    let P = zipmul w x in
+    let mag_eq : mag (refTree w x m) ≡ dot (absL w) (absL x) =
+        refTree_mag w x m hw hx
+        ∙ sym (dot_absL w x (sym hx) ∙ ap (λ z. sumn (λ i. abs (nthQ P i)) z) hw) in
+    let same : length (absL w) ≡ length (absL x) = len_absL w ∙ sym hx ∙ sym (len_absL x) in
+    let cs : dot (absL w) (absL x) * dot (absL w) (absL x) ≤ sqsum (absL w) * sqsum (absL x) =
+        cauchy_schwarz_sq (absL w) (absL x) same in
+    let sw : sqsum (absL w) ≡ sqsum w = sqsum_absL w in
+    let sx : sqsum (absL x) ≡ sqsum x = sqsum_absL x in
+    let cs' : dot (absL w) (absL x) * dot (absL w) (absL x) ≤ sqsum w * sqsum x =
+        subst (λ z. dot (absL w) (absL x) * dot (absL w) (absL x) ≤ sqsum w * z) sx
+            (subst (λ z. dot (absL w) (absL x) * dot (absL w) (absL x) ≤ z * sqsum (absL x)) sw cs) in
+    let ow_nn : 𝟘 ≤ normVal w = normVal_nonneg w in
+    let ox_nn : 𝟘 ≤ normVal x = normVal_nonneg x in
+    let nw : sqsum w ≤ normVal w * normVal w = norm_dominates w hlen okw in
+    let nx : sqsum x ≤ normVal x * normVal x = norm_dominates x (subst (λ z. nle z 1024) (sym hx) hlen) okx in
+    let le2 : sqsum w * sqsum x ≤ (normVal w * normVal x) * (normVal w * normVal x) =
+        let m1 : sqsum w * sqsum x ≤ (normVal w * normVal w) * sqsum x =
+            mul_mono ℚ_algebra (sqsum w) (normVal w * normVal w) (sqsum x) (sqsum_nonneg x) nw in
+        let m2 : (normVal w * normVal w) * sqsum x ≤ (normVal w * normVal w) * (normVal x * normVal x) =
+            subst (λ z. (normVal w * normVal w) * sqsum x ≤ z) (sym (mul_comm (normVal w * normVal w) (normVal x * normVal x)))
+                (subst (λ z. z ≤ (normVal x * normVal x) * (normVal w * normVal w)) (mul_comm (sqsum x) (normVal w * normVal w))
+                    (mul_mono ℚ_algebra (sqsum x) (normVal x * normVal x) (normVal w * normVal w)
+                        (mul_nonneg _ _ ow_nn ow_nn) nx)) in
+        ≤_trans (sqsum w * sqsum x) ((normVal w * normVal w) * sqsum x)
+            ((normVal w * normVal x) * (normVal w * normVal x)) m1
+            (≤_trans ((normVal w * normVal w) * sqsum x)
+                ((normVal w * normVal w) * (normVal x * normVal x))
+                ((normVal w * normVal x) * (normVal w * normVal x)) m2
+                (lin (≤_refl ℚ_algebra ((normVal w * normVal x) * (normVal w * normVal x))) (reify atom) unfold follows in tt)) in
+    let sq_le : dot (absL w) (absL x) * dot (absL w) (absL x) ≤ (normVal w * normVal x) * (normVal w * normVal x) =
+        ≤_trans _ _ _ cs' le2 in
+    let sq_le' : mag (refTree w x m) * mag (refTree w x m) ≤ (normVal w * normVal x) * (normVal w * normVal x) =
+        subst (λ z. z * z ≤ (normVal w * normVal x) * (normVal w * normVal x)) (sym mag_eq) sq_le in
+    ≤_of_squares ℚ_algebra (mag (refTree w x m)) (normVal w * normVal x)
+        (mul_nonneg _ _ ow_nn ox_nn) sq_le'
+
+refTree_depth_lt : (w x : List ℚ) (m : ℕ) → nle m 32 → nle (depth (refTree w x m)) 37
+refTree_depth_lt w x m hm =
+    let e : nle (suc (suc (suc (suc (suc m))))) 37 = omega hm in
+    subst (λ z. nle z 37) (sym (refTree_depth w x m)) e
+
+-- the certified row bound: the reference FP32 score of one row lies within the
+-- computed fp64 radius of the proxy centre
+pub row_certified :
+    (w x qw qx : List ℚ) (m : ℕ) (sw sx center : ℚ) →
+    length w ≡ nmul 32 m → length x ≡ length w → nle m 32 →
+    length qw ≡ length w → length qx ≡ length w →
+    VecOk B2 w → VecOk B2 x → VecOk B2 (smul sw qw) → VecOk B2 (smul sx qx) →
+    VecOk B2 (subv w (smul sw qw)) → VecOk B2 (subv x (smul sx qx)) →
+    center ≡ fl binary64 (dot qw qx * fl binary64 (sx * sw)) →
+    (dot qw qx ≡ 𝟘 ⊎ 𝟙 ≤ abs (dot qw qx)) → abs (dot qw qx) ≤ nat (2 ^ 31) →
+    (sx ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sx) → (sw ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sw) →
+    abs (eval (refTree w x m) - center) ≤
+      radR gamma37 (normVal w) (normVal (subv w (smul sw qw))) (normVal x)
+           (normVal (smul sw qw)) (normVal (subv x (smul sx qx))) center
+row_certified w x qw qx m sw sx center hw hx hm hqw hqx okw okx okwq okxq okdw okdx hcenter hP hP31 hsx hsw =
+    let wq = smul sw qw in
+    let xq = smul sx qx in
+    let hlen : nle (length w) 1024 = omega (hw, hm) in
+    let hlenx : nle (length x) 1024 = subst (λ z. nle z 1024) (sym hx) hlen in
+    let hqw' : length qw ≡ length w = hqw in
+    let hqx' : length qx ≡ length w = hqx in
+    let lwq : length wq ≡ length w = len_smul sw qw ∙ hqw in
+    let lxq : length xq ≡ length w = len_smul sx qx ∙ hqx in
+    let lwqx : length wq ≡ length x = lwq ∙ sym hx in
+    let lxqx : length xq ≡ length x = lxq ∙ sym hx in
+    let hlen_wq : nle (length wq) 1024 = subst (λ z. nle z 1024) (sym lwq) hlen in
+    let hlen_xq : nle (length xq) 1024 = subst (λ z. nle z 1024) (sym lxq) hlen in
+    let ldw : length (subv w wq) ≡ length w = len_subv w wq (sym lwq) in
+    let ldx : length (subv x xq) ≡ length x = len_subv x xq (sym lxqx) in
+    let hlen_dw : nle (length (subv w wq)) 1024 = subst (λ z. nle z 1024) (sym ldw) hlen in
+    let hlen_dx : nle (length (subv x xq)) 1024 = subst (λ z. nle z 1024) (sym ldx) hlenx in
+    let b_w : sqsum w ≤ normVal w * normVal w = norm_dominates w hlen okw in
+    let b_x : sqsum x ≤ normVal x * normVal x = norm_dominates x hlenx okx in
+    let b_wq : sqsum wq ≤ normVal wq * normVal wq = norm_dominates wq hlen_wq okwq in
+    let b_xq : sqsum xq ≤ normVal xq * normVal xq = norm_dominates xq hlen_xq okxq in
+    let b_dw : sqsum (subv w wq) ≤ normVal (subv w wq) * normVal (subv w wq) = norm_dominates (subv w wq) hlen_dw okdw in
+    let b_dx : sqsum (subv x xq) ≤ normVal (subv x xq) * normVal (subv x xq) = norm_dominates (subv x xq) hlen_dx okdx in
+    let ml : mag (refTree w x m) ≤ normVal w * normVal x = mag_le w x m hw hx hlen okw okx in
+    let cc : abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center =
+        centre_close qw qx sw sx center (hqw ∙ sym hqx) hcenter hP hP31 hsx hsw in
+    let ow : ℚ = normVal w in
+    let ew : ℚ = normVal (subv w wq) in
+    let ox : ℚ = normVal x in
+    let aw : ℚ = normVal wq in
+    let ex : ℚ = normVal (subv x xq) in
+    let rd : ((gamma37 * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112)
+            ≤ radR gamma37 ow ew ox aw ex center =
+        radius_dominates gamma37 ow ew aw ox ex center gamma37_nonneg (normVal_nonneg w)
+            (normVal_nonneg (subv w wq)) (normVal_nonneg wq) (normVal_nonneg x) (normVal_nonneg (subv x xq))
+            gamma37_le1 (normVal_le w hlen okw) (normVal_le (subv w wq) hlen_dw okdw)
+            (normVal_le wq hlen_wq okwq) (normVal_le x hlenx okx) (normVal_le (subv x xq) hlen_dx okdx) in
+    row_bound (refTree w x m) w x wq xq ow ew aw ox ex center (radR gamma37 ow ew ox aw ex center)
+        (refTree_depth_lt w x m hm) (sym hx) (sym lwq) (sym lxq) (refTree_exact w x m hw hx) ml
+        (normVal_nonneg w) (normVal_nonneg (subv w wq)) (normVal_nonneg wq) (normVal_nonneg x) (normVal_nonneg (subv x xq))
+        b_w b_dw b_wq b_x b_dx cc rd
 
 

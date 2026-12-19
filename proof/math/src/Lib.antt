@@ -18,6 +18,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 pub mod Tree
 pub mod Norm
 pub mod Comp
+pub mod Ref
 
 -- Σ a_i * a_i
 abbrev pub sqsum : List ℚ → ℚ

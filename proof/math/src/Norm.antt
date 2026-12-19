@@ -159,7 +159,7 @@ Q64_one k = lin (Q64_ge k & //_nonneg k 1 & u64_nonneg) (reify atom) unfold foll
 u64_le_half : u64 ≤ 1 // 2
 u64_le_half = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
 
-sqsum_nonneg : (xs : List ℚ) → 𝟘 ≤ sqsum xs
+pub sqsum_nonneg : (xs : List ℚ) → 𝟘 ≤ sqsum xs
 sqsum_nonneg [] = ≤_refl ℚ_algebra 𝟘
 sqsum_nonneg (x ∷ xs) =
     let ih : 𝟘 ≤ sqsum xs = sqsum_nonneg xs in
@@ -313,7 +313,7 @@ len_ku xs h =
         mul_mono ℚ_algebra (nat (length xs)) (nat 1024) u64 u64_nonneg nm in
     ≤_trans (nat (length xs) * u64) (nat 1024 * u64) (1 // 8) mm k1024_u
 
-sqsum_le50 : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs → sqsum xs ≤ nat (2 ^ 50)
+pub sqsum_le50 : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs → sqsum xs ≤ nat (2 ^ 50)
 sqsum_le50 xs h ok =
     let s1 : sqsum xs ≤ nat (length xs) * (B2 * B2) = sqsum_le xs B2 ok in
     let nm : nat (length xs) ≤ nat 1024 = nat_mono (length xs) 1024 h in
@@ -323,7 +323,7 @@ sqsum_le50 xs h ok =
     ≤_trans (sqsum xs) (nat 1024 * (B2 * B2)) (nat (2 ^ 50))
         (≤_trans (sqsum xs) (nat (length xs) * (B2 * B2)) (nat 1024 * (B2 * B2)) s1 s2) k1024_B
 
-normAcc_nonneg : (acc : ℚ) → (xs : List ℚ) → 𝟘 ≤ acc → 𝟘 ≤ normAcc acc xs
+pub normAcc_nonneg : (acc : ℚ) → (xs : List ℚ) → 𝟘 ≤ acc → 𝟘 ≤ normAcc acc xs
 normAcc_nonneg acc [] h = h
 normAcc_nonneg acc (a ∷ rest) h =
     let t : 𝟘 ≤ accStep acc a =
@@ -409,7 +409,7 @@ Q64_le_two k h =
     let gap : 𝟘 ≤ 1 // 8 - nat k * u64 = lin (h) (reify atom) unfold follows in tt in
     lin (le & (gap ✕ q0)) (reify atom) unfold follows in tt
 
-C64_le : (xs : List ℚ) → nle (length xs) 1024 → C64 xs ≤ 1 // (2 ^ 1060)
+pub C64_le : (xs : List ℚ) → nle (length xs) 1024 → C64 xs ≤ 1 // (2 ^ 1060)
 C64_le xs h =
     let ku : nat (length xs) * u64 ≤ 1 // 8 = len_ku xs h in
     let q2 : Q64 (length xs) ≤ nat 2 = Q64_le_two (length xs) ku in
@@ -427,7 +427,7 @@ C64_nonneg xs =
     mul_nonneg (nat 4 * nat k * e064) (Q64 k) a1 (lin (Q64_one k) (reify atom) unfold follows in tt)
 
 -- crude upper bound on the accumulator
-acc_crude : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs →
+pub acc_crude : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs →
     normAcc 𝟘 xs ≤ nat 3 * sqsum xs + nat 2 * C64 xs
 acc_crude xs hlen ok =
     let ku : nat (length xs) * u64 ≤ 1 // 8 = len_ku xs hlen in
@@ -715,4 +715,59 @@ norm_dominates xs hlen ok =
             lin (S298) (reify atom) unfold follows in tt in
         let stepE : sqsum xs ≤ lo2 * lo2 = lin (stepD & num6) (reify atom) unfold follows in tt in
         ≤_trans (sqsum xs) (lo2 * lo2) (normVal xs * normVal xs) stepE N_sq ]
+
+u64_le : u64 ≤ 1 // (2 ^ 52)
+u64_le = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+-- the stored norm is nonnegative and bounded
+pub normVal_nonneg : (xs : List ℚ) → 𝟘 ≤ normVal xs
+normVal_nonneg xs =
+    let rtr_nn : 𝟘 ≤ root_to_round (normAcc 𝟘 xs) =
+        ≤_trans 𝟘 (root (normAcc 𝟘 xs)) (root_to_round (normAcc 𝟘 xs))
+            (root_nonneg (normAcc 𝟘 xs)) (root_to_round_near (normAcc 𝟘 xs)).0 in
+    let rn : 𝟘 ≤ fl binary64 (root_to_round (normAcc 𝟘 xs)) = fl_nonneg binary64 _ rtr_nn in
+    let sl_nn : 𝟘 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    fl_nonneg binary64 _ (mul_nonneg _ _ rn sl_nn)
+
+pub normVal_le : (xs : List ℚ) → nle (length xs) 1024 → VecOk B2 xs → normVal xs ≤ nat (2 ^ 30)
+normVal_le xs hlen ok =
+    let acc_le : normAcc 𝟘 xs ≤ nat (2 ^ 52) =
+        lin (acc_crude xs hlen ok & sqsum_le50 xs hlen ok & C64_le xs hlen) (reify atom) unfold follows in tt in
+    let acc_nn : 𝟘 ≤ normAcc 𝟘 xs = normAcc_nonneg 𝟘 xs (≤_refl ℚ_algebra 𝟘) in
+    let sqr = root_squares (normAcc 𝟘 xs) acc_nn in
+    let root_le26 : root (normAcc 𝟘 xs) ≤ nat (2 ^ 26) =
+        ≤_of_squares ℚ_algebra (root (normAcc 𝟘 xs)) (nat (2 ^ 26)) (//_nonneg (2 ^ 26) 1)
+            (≤_trans (root (normAcc 𝟘 xs) * root (normAcc 𝟘 xs)) (normAcc 𝟘 xs) (nat (2 ^ 26) * nat (2 ^ 26))
+                sqr.0
+                (≤_trans (normAcc 𝟘 xs) (nat (2 ^ 52)) (nat (2 ^ 26) * nat (2 ^ 26)) acc_le
+                    (lin (≤_refl ℚ_algebra (nat (2 ^ 52))) (reify atom) unfold follows in tt))) in
+    let rsn : 𝟘 ≤ root_slack = //_nonneg 1 (2 ^ 2271) in
+    let rtr_nn : 𝟘 ≤ root_to_round (normAcc 𝟘 xs) =
+        ≤_trans 𝟘 (root (normAcc 𝟘 xs)) (root_to_round (normAcc 𝟘 xs))
+            (root_nonneg (normAcc 𝟘 xs)) (root_to_round_near (normAcc 𝟘 xs)).0 in
+    let rtr_le27 : root_to_round (normAcc 𝟘 xs) ≤ nat (2 ^ 27) =
+        lin ((root_to_round_near (normAcc 𝟘 xs)).1 & root_le26 & rsn) (reify atom) unfold follows in tt in
+    let fR : abs (fl binary64 (root_to_round (normAcc 𝟘 xs)) - root_to_round (normAcc 𝟘 xs))
+            ≤ u64 * root_to_round (normAcc 𝟘 xs) + e064 =
+        subst (λ z. abs (fl binary64 (root_to_round (normAcc 𝟘 xs)) - root_to_round (normAcc 𝟘 xs)) ≤ u64 * z + e064)
+            (abs_of_nonneg ℚ_algebra (root_to_round (normAcc 𝟘 xs)) rtr_nn)
+            (fl_abs_error binary64 (root_to_round (normAcc 𝟘 xs))) in
+    let r_le : fl binary64 (root_to_round (normAcc 𝟘 xs)) ≤ nat (2 ^ 28) =
+        lin (fR & ≤-abs ℚ_algebra (fl binary64 (root_to_round (normAcc 𝟘 xs)) - root_to_round (normAcc 𝟘 xs))
+              & rtr_le27 & rtr_nn & u64_le & u64_nonneg & e064_nonneg) (reify atom) unfold follows in tt in
+    let r_nn : 𝟘 ≤ fl binary64 (root_to_round (normAcc 𝟘 xs)) = fl_nonneg binary64 _ rtr_nn in
+    let sl_nn : 𝟘 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let sl_le2 : slack ≤ nat 2 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let rsl_nn : 𝟘 ≤ fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack = mul_nonneg _ _ r_nn sl_nn in
+    let rsl_le : fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack ≤ nat (2 ^ 28) * nat 2 =
+        mul_mono₂ ℚ_algebra _ _ _ _ r_nn sl_nn r_le sl_le2 in
+    let fN : abs (normVal xs - fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack)
+            ≤ u64 * (fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack) + e064 =
+        subst (λ z. abs (normVal xs - fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack) ≤ u64 * z + e064)
+            (abs_of_nonneg ℚ_algebra (fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack) rsl_nn)
+            (fl_abs_error binary64 (fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack)) in
+    lin (fN & ≤-abs ℚ_algebra (normVal xs - fl binary64 (root_to_round (normAcc 𝟘 xs)) * slack)
+          & rsl_le & rsl_nn & u64_le & u64_nonneg & e064_nonneg)
+        (reify atom) unfold follows in tt
+
 

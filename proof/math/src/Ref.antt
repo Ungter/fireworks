@@ -1,0 +1,377 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The reference FP32 reduction of docs/contract.md §2 (experiments/certhead.cpp dense_dot)
+-- modelled as an ETree with exact (plain) leaves:
+--   * 32 lanes; lane k accumulates the products at flat indices 32*j + k, j = 0..m-1,
+--     with one binary32 FMA per block (node(acc, plain p));
+--   * the 32 lanes combine as (a+b)+(c+e) per 8-lane group, then the 8->4->2->1 fold.
+-- Depth: m + 5 = d/32 + 5. exact = dot w x, mag = sum |w_i x_i|.
+
+from Prim.Native.Nat use suc, zero, ℕ, max, ◌+◌ as nadd, ◌*◌ as nmul, ◌≤◌ as nle, ◌<◌ as nlt, ◌^◌
+from reals.Rational.Rat use nat, abs, neg, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use
+    add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
+    //_nonneg, ≤_dec, total, ≤_antisymm, add-zero, ℚ_algebra
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-neg, abs-mul
+from reals.Solver.RatSolve use fold-//
+from std.List use List, [], ◌∷◌
+from native.List use length
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from native.Nat use le-max_left, le-max_right, max-zero, max-eq_right
+
+from CertHeadMath use dot, sqsum
+from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, plain, node
+
+-- list index, 0 past the end
+abbrev pub nthQ : List ℚ → ℕ → ℚ
+nthQ [] _ = 𝟘
+nthQ (a ∷ a1) zero = a
+nthQ (a ∷ a1) (suc k) = nthQ a1 k
+
+abbrev pub nthE : List ETree → ℕ → ETree
+nthE [] _ = plain 𝟘
+nthE (t ∷ t1) zero = t
+nthE (t ∷ t1) (suc k) = nthE t1 k
+
+-- the products of a row and a vector, pairwise
+abbrev pub zipmul : List ℚ → List ℚ → List ℚ
+zipmul [] _ = []
+zipmul (a ∷ a1) (b ∷ b1) = (a * b) ∷ zipmul a1 b1
+zipmul _ [] = []
+
+-- the FMA chain of lane k over blocks j = 0..m-1: products at flat indices 32*j + k
+abbrev pub chain : List ℚ → ℕ → ℕ → ETree
+chain P k zero = plain 𝟘
+chain P k (suc m) = node (chain P k m) (plain (nthQ P (nadd (nmul 32 m) k)))
+
+abbrev pub lsum : List ℚ → ℕ → ℕ → ℚ
+lsum P k zero = 𝟘
+lsum P k (suc m) = lsum P k m + nthQ P (nadd (nmul 32 m) k)
+
+abbrev pub lmag : List ℚ → ℕ → ℕ → ℚ
+lmag P k zero = 𝟘
+lmag P k (suc m) = lmag P k m + abs (nthQ P (nadd (nmul 32 m) k))
+
+chain_exact : (P : List ℚ) (k m : ℕ) → exact (chain P k m) ≡ lsum P k m
+chain_exact P k zero = refl
+chain_exact P k (suc m) =
+    ap (λ z. z + nthQ P (nadd (nmul 32 m) k)) (chain_exact P k m)
+
+chain_mag : (P : List ℚ) (k m : ℕ) → mag (chain P k m) ≡ lmag P k m
+chain_mag P k zero = abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘)
+chain_mag P k (suc m) =
+    ap (λ z. z + abs (nthQ P (nadd (nmul 32 m) k))) (chain_mag P k m)
+
+chain_depth : (P : List ℚ) (k m : ℕ) → depth (chain P k m) ≡ m
+chain_depth P k zero = refl
+chain_depth P k (suc m) =
+    let ih : depth (chain P k m) ≡ m = chain_depth P k m in
+    ap suc (ap (λ z. max z zero) ih ∙ max-zero m)
+
+-- ---- the combination tree (contract §2: (a+b)+(c+e) per 8-lane group, then 8->4->2->1)
+
+abbrev pub quad : List ETree → ℕ → ETree
+quad L k = node (node (nthE L k) (nthE L (nadd k 8))) (node (nthE L (nadd k 16)) (nthE L (nadd k 24)))
+
+abbrev pub combine : List ETree → ETree
+combine L =
+    node (node (node (quad L 0) (quad L 4)) (node (quad L 2) (quad L 6)))
+         (node (node (quad L 1) (quad L 5)) (node (quad L 3) (quad L 7)))
+
+-- sum of f 0 .. f (n-1), left-associated
+abbrev pub sumn : (ℕ → ℚ) → ℕ → ℚ
+sumn f zero = 𝟘
+sumn f (suc n) = sumn f n + f n
+
+-- leaf order of combine (lanes left to right in the tree)
+abbrev pub perm : List ℕ
+perm =
+    0 ∷ 8 ∷ 16 ∷ 24 ∷ 4 ∷ 12 ∷ 20 ∷ 28 ∷ 2 ∷ 10 ∷ 18 ∷ 26 ∷ 6 ∷ 14 ∷ 22 ∷ 30 ∷
+    1 ∷ 9 ∷ 17 ∷ 25 ∷ 5 ∷ 13 ∷ 21 ∷ 29 ∷ 3 ∷ 11 ∷ 19 ∷ 27 ∷ 7 ∷ 15 ∷ 23 ∷ 31 ∷ []
+
+abbrev pub nthN : List ℕ → ℕ → ℕ
+nthN [] _ = zero
+nthN (a ∷ a1) zero = a
+nthN (a ∷ a1) (suc k) = nthN a1 k
+
+combine_exact : (L : List ETree) →
+    exact (combine L) ≡ sumn (λ t. exact (nthE L (nthN perm t))) 32
+combine_exact L = ring (reify atom) (unfold alike in tt)
+
+combine_mag : (L : List ETree) →
+    mag (combine L) ≡ sumn (λ t. mag (nthE L (nthN perm t))) 32
+combine_mag L = ring (reify atom) (unfold alike in tt)
+
+max_eq : (a : ℕ) → max a a ≡ a
+max_eq a = max-eq_right (omega)
+
+max_of : (a b m : ℕ) → a ≡ m → b ≡ m → max a b ≡ m
+max_of a b m ea eb =
+    subst (λ z. max z b ≡ m) (sym ea) (subst (λ z. max m z ≡ m) (sym eb) (max_eq m))
+
+quad_depth : (L : List ETree) (m k : ℕ) →
+    depth (nthE L k) ≡ m → depth (nthE L (nadd k 8)) ≡ m →
+    depth (nthE L (nadd k 16)) ≡ m → depth (nthE L (nadd k 24)) ≡ m →
+    depth (quad L k) ≡ suc (suc m)
+quad_depth L m k ha hb hc he =
+    let da : depth (node (nthE L k) (nthE L (nadd k 8))) ≡ suc m =
+        ap suc (max_of (depth (nthE L k)) (depth (nthE L (nadd k 8))) m ha hb) in
+    let db : depth (node (nthE L (nadd k 16)) (nthE L (nadd k 24))) ≡ suc m =
+        ap suc (max_of (depth (nthE L (nadd k 16))) (depth (nthE L (nadd k 24))) m hc he) in
+    let s1 : depth (quad L k) ≡ suc (max (depth (node (nthE L k) (nthE L (nadd k 8))))
+            (depth (node (nthE L (nadd k 16)) (nthE L (nadd k 24))))) = refl in
+    let s2 : depth (quad L k) ≡ suc (max (suc m) (depth (node (nthE L (nadd k 16)) (nthE L (nadd k 24))))) =
+        subst (λ z. depth (quad L k) ≡ suc (max z (depth (node (nthE L (nadd k 16)) (nthE L (nadd k 24)))))) da s1 in
+    let s3 : depth (quad L k) ≡ suc (max (suc m) (suc m)) =
+        subst (λ z. depth (quad L k) ≡ suc (max (suc m) z)) db s2 in
+    s3 ∙ ap suc (max_eq (suc m))
+
+combine_depth : (L : List ETree) (m : ℕ) →
+    ((i : ℕ) → nlt i 32 → depth (nthE L i) ≡ m) →
+    depth (combine L) ≡ suc (suc (suc (suc (suc m))))
+combine_depth L m h =
+    let q0 : depth (quad L 0) ≡ suc (suc m) =
+        quad_depth L m 0 (h 0 omega) (h (nadd 0 8) omega) (h (nadd 0 16) omega) (h (nadd 0 24) omega) in
+    let q4 : depth (quad L 4) ≡ suc (suc m) =
+        quad_depth L m 4 (h 4 omega) (h (nadd 4 8) omega) (h (nadd 4 16) omega) (h (nadd 4 24) omega) in
+    let q2 : depth (quad L 2) ≡ suc (suc m) =
+        quad_depth L m 2 (h 2 omega) (h (nadd 2 8) omega) (h (nadd 2 16) omega) (h (nadd 2 24) omega) in
+    let q6 : depth (quad L 6) ≡ suc (suc m) =
+        quad_depth L m 6 (h 6 omega) (h (nadd 6 8) omega) (h (nadd 6 16) omega) (h (nadd 6 24) omega) in
+    let q1 : depth (quad L 1) ≡ suc (suc m) =
+        quad_depth L m 1 (h 1 omega) (h (nadd 1 8) omega) (h (nadd 1 16) omega) (h (nadd 1 24) omega) in
+    let q5 : depth (quad L 5) ≡ suc (suc m) =
+        quad_depth L m 5 (h 5 omega) (h (nadd 5 8) omega) (h (nadd 5 16) omega) (h (nadd 5 24) omega) in
+    let q3 : depth (quad L 3) ≡ suc (suc m) =
+        quad_depth L m 3 (h 3 omega) (h (nadd 3 8) omega) (h (nadd 3 16) omega) (h (nadd 3 24) omega) in
+    let q7 : depth (quad L 7) ≡ suc (suc m) =
+        quad_depth L m 7 (h 7 omega) (h (nadd 7 8) omega) (h (nadd 7 16) omega) (h (nadd 7 24) omega) in
+    let n04 : depth (node (quad L 0) (quad L 4)) ≡ suc (suc (suc m)) =
+        ap suc (max_of _ _ _ q0 q4) in
+    let n26 : depth (node (quad L 2) (quad L 6)) ≡ suc (suc (suc m)) =
+        ap suc (max_of _ _ _ q2 q6) in
+    let n15 : depth (node (quad L 1) (quad L 5)) ≡ suc (suc (suc m)) =
+        ap suc (max_of _ _ _ q1 q5) in
+    let n37 : depth (node (quad L 3) (quad L 7)) ≡ suc (suc (suc m)) =
+        ap suc (max_of _ _ _ q3 q7) in
+    let A : depth (node (node (quad L 0) (quad L 4)) (node (quad L 2) (quad L 6))) ≡ suc (suc (suc (suc m))) =
+        ap suc (max_of _ _ _ n04 n26) in
+    let B : depth (node (node (quad L 1) (quad L 5)) (node (quad L 3) (quad L 7))) ≡ suc (suc (suc (suc m))) =
+        ap suc (max_of _ _ _ n15 n37) in
+    let s1 : depth (combine L) ≡ suc (max (depth (node (node (quad L 0) (quad L 4)) (node (quad L 2) (quad L 6))))
+            (depth (node (node (quad L 1) (quad L 5)) (node (quad L 3) (quad L 7))))) = refl in
+    let s2 : depth (combine L) ≡ suc (max (suc (suc (suc (suc m))))
+            (depth (node (node (quad L 1) (quad L 5)) (node (quad L 3) (quad L 7))))) =
+        subst (λ z. depth (combine L) ≡ suc (max z (depth (node (node (quad L 1) (quad L 5)) (node (quad L 3) (quad L 7)))))) A s1 in
+    let s3 : depth (combine L) ≡ suc (max (suc (suc (suc (suc m)))) (suc (suc (suc (suc m))))) =
+        subst (λ z. depth (combine L) ≡ suc (max (suc (suc (suc (suc m)))) z)) B s2 in
+    s3 ∙ ap suc (max_eq (suc (suc (suc (suc m)))))
+
+-- ---- the 32 lanes, tabulated
+
+abbrev pub tab : (ℕ → ETree) → ℕ → List ETree
+tab f zero = []
+tab f (suc n) = f zero ∷ tab (λ i. f (suc i)) n
+
+abbrev pub lanes : List ℚ → ℕ → List ETree
+lanes P m = tab (λ k. chain P k m) 32
+
+nthE_tab : (f : ℕ → ETree) (n i : ℕ) → nlt i n → nthE (tab f n) i ≡ f i
+nthE_tab f zero i hi = absurd (omega hi)
+nthE_tab f (suc n) zero hi = refl
+nthE_tab f (suc n) (suc i) hi = nthE_tab (λ j. f (suc j)) n i (omega hi)
+
+lanes_nth : (P : List ℚ) (m i : ℕ) → nlt i 32 → nthE (lanes P m) i ≡ chain P i m
+lanes_nth P m i hi = nthE_tab (λ k. chain P k m) 32 i hi
+
+-- ---- sum plumbing
+
+add4_ring : (a b c d : ℚ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+add4_ring a b c d = ring (reify atom) (unfold alike in tt)
+
+sumn_add : (f g : ℕ → ℚ) (n : ℕ) → sumn (λ i. f i + g i) n ≡ sumn f n + sumn g n
+sumn_add f g zero = sym (add-zero 𝟘)
+sumn_add f g (suc n) =
+    ap (λ z. z + (f n + g n)) (sumn_add f g n) ∙ add4_ring (sumn f n) (sumn g n) (f n) (g n)
+
+sumn_const_zero : (n : ℕ) → sumn (λ i. 𝟘) n ≡ 𝟘
+sumn_const_zero zero = refl
+sumn_const_zero (suc n) =
+    ap (λ z. z + 𝟘) (sumn_const_zero n) ∙ add-zero 𝟘
+
+sumn_split : (f : ℕ → ℚ) (a b : ℕ) → sumn f (nadd a b) ≡ sumn f a + sumn (λ t. f (nadd a t)) b
+sumn_split f a zero =
+    let e : nadd a zero ≡ a = omega in
+    ap (λ z. sumn f z) e ∙ sym (add-zero (sumn f a))
+sumn_split f a (suc b) =
+    let e : nadd a (suc b) ≡ suc (nadd a b) = omega in
+    ap (λ z. sumn f z) e
+    ∙ ap (λ z. z + f (nadd a b)) (sumn_split f a b)
+    ∙ ring (reify atom) (unfold alike in tt)
+
+sumn_shift1 : (f : ℕ → ℚ) (n : ℕ) → f zero + sumn (λ i. f (suc i)) n ≡ sumn f (suc n)
+sumn_shift1 f zero = ring (reify atom) (unfold alike in tt)
+sumn_shift1 f (suc n) =
+    let assoc : f zero + (sumn (λ i. f (suc i)) n + f (suc n)) ≡ (f zero + sumn (λ i. f (suc i)) n) + f (suc n) =
+        ring (reify atom) (unfold alike in tt) in
+    assoc ∙ ap (λ z. z + f (suc n)) (sumn_shift1 f n)
+
+-- the leaf-order sum equals the plain 32-lane sum
+perm_sum : (g : ℕ → ℚ) → sumn (λ t. g (nthN perm t)) 32 ≡ sumn g 32
+perm_sum g = ring (reify atom) (unfold alike in tt)
+
+-- the double sum over the 32 lanes equals the flat sum over 32*m products
+lsum_sum : (P : List ℚ) (m : ℕ) → sumn (λ k. lsum P k m) 32 ≡ sumn (λ i. nthQ P i) (nmul 32 m)
+lsum_sum P zero =
+    let e : nmul 32 zero ≡ zero = omega in
+    sumn_const_zero 32 ∙ sym (ap (λ z. sumn (λ i. nthQ P i) z) e)
+lsum_sum P (suc m) =
+    let f : ℕ → ℚ = λ i. nthQ P i in
+    let e1 : sumn (λ k. lsum P k (suc m)) 32 ≡ sumn (λ k. lsum P k m + nthQ P (nadd (nmul 32 m) k)) 32 = refl in
+    let e2 : sumn (λ k. lsum P k m + nthQ P (nadd (nmul 32 m) k)) 32
+            ≡ sumn (λ k. lsum P k m) 32 + sumn (λ k. nthQ P (nadd (nmul 32 m) k)) 32 =
+        sumn_add (λ k. lsum P k m) (λ k. nthQ P (nadd (nmul 32 m) k)) 32 in
+    let e3 : sumn (λ k. nthQ P (nadd (nmul 32 m) k)) 32 ≡ sumn (λ t. f (nadd (nmul 32 m) t)) 32 = refl in
+    let e4 : sumn (λ k. lsum P k m) 32 + sumn (λ t. f (nadd (nmul 32 m) t)) 32
+            ≡ sumn f (nmul 32 m) + sumn (λ t. f (nadd (nmul 32 m) t)) 32 =
+        ap (λ z. z + sumn (λ t. f (nadd (nmul 32 m) t)) 32) (lsum_sum P m) in
+    let e5 : sumn f (nmul 32 m) + sumn (λ t. f (nadd (nmul 32 m) t)) 32 ≡ sumn f (nadd (nmul 32 m) 32) =
+        sym (sumn_split f (nmul 32 m) 32) in
+    let e6 : nadd (nmul 32 m) 32 ≡ nmul 32 (suc m) = omega in
+    e1 ∙ e2 ∙ e4 ∙ e5 ∙ ap (λ z. sumn f z) e6
+
+lmag_sum : (P : List ℚ) (m : ℕ) → sumn (λ k. lmag P k m) 32 ≡ sumn (λ i. abs (nthQ P i)) (nmul 32 m)
+lmag_sum P zero =
+    let e : nmul 32 zero ≡ zero = omega in
+    sumn_const_zero 32 ∙ sym (ap (λ z. sumn (λ i. abs (nthQ P i)) z) e)
+lmag_sum P (suc m) =
+    let f : ℕ → ℚ = λ i. abs (nthQ P i) in
+    let e1 : sumn (λ k. lmag P k (suc m)) 32 ≡ sumn (λ k. lmag P k m + abs (nthQ P (nadd (nmul 32 m) k))) 32 = refl in
+    let e2 : sumn (λ k. lmag P k m + abs (nthQ P (nadd (nmul 32 m) k))) 32
+            ≡ sumn (λ k. lmag P k m) 32 + sumn (λ k. abs (nthQ P (nadd (nmul 32 m) k))) 32 =
+        sumn_add (λ k. lmag P k m) (λ k. abs (nthQ P (nadd (nmul 32 m) k))) 32 in
+    let e4 : sumn (λ k. lmag P k m) 32 + sumn (λ t. f (nadd (nmul 32 m) t)) 32
+            ≡ sumn f (nmul 32 m) + sumn (λ t. f (nadd (nmul 32 m) t)) 32 =
+        ap (λ z. z + sumn (λ t. f (nadd (nmul 32 m) t)) 32) (lmag_sum P m) in
+    let e5 : sumn f (nmul 32 m) + sumn (λ t. f (nadd (nmul 32 m) t)) 32 ≡ sumn f (nadd (nmul 32 m) 32) =
+        sym (sumn_split f (nmul 32 m) 32) in
+    let e6 : nadd (nmul 32 m) 32 ≡ nmul 32 (suc m) = omega in
+    e1 ∙ e2 ∙ e4 ∙ e5 ∙ ap (λ z. sumn f z) e6
+
+dot_sumn : (w x : List ℚ) → length w ≡ length x →
+    dot w x ≡ sumn (λ i. nthQ (zipmul w x) i) (length w)
+dot_sumn [] [] h = refl
+dot_sumn [] (b ∷ b1) h = absurd (omega h)
+dot_sumn (a ∷ a1) [] h = absurd (omega h)
+dot_sumn (a ∷ a1) (b ∷ b1) h =
+    let ih : dot a1 b1 ≡ sumn (λ i. nthQ (zipmul a1 b1) i) (length a1) = dot_sumn a1 b1 (omega h) in
+    let f : ℕ → ℚ = λ i. nthQ (zipmul (a ∷ a1) (b ∷ b1)) i in
+    ap (λ z. a * b + z) ih ∙ sumn_shift1 f (length a1)
+
+-- ---- every perm entry is a lane index
+
+abbrev pub allLt32 : List ℕ → Type 0
+allLt32 [] = Unit {0}
+allLt32 (a ∷ a1) = nlt a 32 × allLt32 a1
+
+allLt32_nth : (L : List ℕ) (t : ℕ) → allLt32 L → nlt t (length L) → nlt (nthN L t) 32
+allLt32_nth [] t ok ht = absurd (omega ht)
+allLt32_nth (a ∷ a1) zero ok ht = ok.0
+allLt32_nth (a ∷ a1) (suc t) ok ht = allLt32_nth a1 t ok.1 (omega ht)
+
+perm_ok : allLt32 perm
+perm_ok = (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, tt))))))))))))))))))))))))))))))))
+
+perm_lt : (t : ℕ) → nlt t 32 → nlt (nthN perm t) 32
+perm_lt t ht = allLt32_nth perm t perm_ok ht
+
+-- ---- the reference FP32 reduction of one row
+
+abbrev pub refTree : List ℚ → List ℚ → ℕ → ETree
+refTree w x m = combine (lanes (zipmul w x) m)
+
+sumn_cong : (f g : ℕ → ℚ) (n : ℕ) → ((i : ℕ) → nlt i n → f i ≡ g i) → sumn f n ≡ sumn g n
+sumn_cong f g zero h = refl
+sumn_cong f g (suc n) h =
+    ap₂ (λ a b. a + b) (sumn_cong f g n (λ i hi. h i (omega hi))) (h n omega)
+
+pub refTree_exact : (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w →
+    exact (refTree w x m) ≡ dot w x
+refTree_exact w x m hw hx =
+    let P = zipmul w x in
+    let h1 : exact (refTree w x m) ≡ sumn (λ t. lsum P (nthN perm t) m) 32 =
+        combine_exact (lanes P m)
+        ∙ sumn_cong (λ t. exact (nthE (lanes P m) (nthN perm t))) (λ t. lsum P (nthN perm t) m) 32
+            (λ t ht. ap exact (lanes_nth P m (nthN perm t) (perm_lt t ht)) ∙ chain_exact P (nthN perm t) m) in
+    let h2 : sumn (λ t. lsum P (nthN perm t) m) 32 ≡ sumn (λ k. lsum P k m) 32 =
+        perm_sum (λ k. lsum P k m) in
+    let h3 : sumn (λ k. lsum P k m) 32 ≡ sumn (λ i. nthQ P i) (nmul 32 m) = lsum_sum P m in
+    let h4 : sumn (λ i. nthQ P i) (nmul 32 m) ≡ sumn (λ i. nthQ P i) (length w) =
+        ap (λ z. sumn (λ i. nthQ P i) z) (sym hw) in
+    let h5 : sumn (λ i. nthQ P i) (length w) ≡ dot w x = sym (dot_sumn w x (sym hx)) in
+    h1 ∙ h2 ∙ h3 ∙ h4 ∙ h5
+
+pub refTree_mag : (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w →
+    mag (refTree w x m) ≡ sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m)
+refTree_mag w x m hw hx =
+    let P = zipmul w x in
+    let h1 : mag (refTree w x m) ≡ sumn (λ t. lmag P (nthN perm t) m) 32 =
+        combine_mag (lanes P m)
+        ∙ sumn_cong (λ t. mag (nthE (lanes P m) (nthN perm t))) (λ t. lmag P (nthN perm t) m) 32
+            (λ t ht. ap mag (lanes_nth P m (nthN perm t) (perm_lt t ht)) ∙ chain_mag P (nthN perm t) m) in
+    let h2 : sumn (λ t. lmag P (nthN perm t) m) 32 ≡ sumn (λ k. lmag P k m) 32 =
+        perm_sum (λ k. lmag P k m) in
+    h1 ∙ h2 ∙ lmag_sum P m
+
+pub refTree_depth : (w x : List ℚ) (m : ℕ) → depth (refTree w x m) ≡ suc (suc (suc (suc (suc m))))
+refTree_depth w x m =
+    combine_depth (lanes (zipmul w x) m) m
+        (λ i hi. ap depth (lanes_nth (zipmul w x) m i hi) ∙ chain_depth (zipmul w x) i m)
+
+-- the reference FP32 score of one row satisfies the contract's row bound
+-- absolute values of a list, for Cauchy-Schwarz on the magnitudes
+abbrev pub absL : List ℚ → List ℚ
+absL [] = []
+absL (a ∷ a1) = abs a ∷ absL a1
+
+pub sqsum_absL : (L : List ℚ) → sqsum (absL L) ≡ sqsum L
+sqsum_absL [] = refl
+sqsum_absL (a ∷ a1) =
+    let ih : sqsum (absL a1) ≡ sqsum a1 = sqsum_absL a1 in
+    ap (λ z. abs a * abs a + z) ih ∙ ap (λ z. z + sqsum a1) (abs-square ℚ_algebra a)
+
+pub dot_absL : (w x : List ℚ) → length w ≡ length x →
+    dot (absL w) (absL x) ≡ sumn (λ i. abs (nthQ (zipmul w x) i)) (length w)
+dot_absL [] [] h = refl
+dot_absL [] (b ∷ b1) h = absurd (omega h)
+dot_absL (a ∷ a1) [] h = absurd (omega h)
+dot_absL (a ∷ a1) (b ∷ b1) h =
+    let ih : dot (absL a1) (absL b1) ≡ sumn (λ i. abs (nthQ (zipmul a1 b1) i)) (length a1) =
+        dot_absL a1 b1 (omega h) in
+    let f : ℕ → ℚ = λ i. abs (nthQ (zipmul (a ∷ a1) (b ∷ b1)) i) in
+    let e1 : abs a * abs b ≡ abs (a * b) = sym (abs-mul ℚ_algebra a b) in
+    ap (λ z. abs a * abs b + z) ih
+    ∙ ap (λ z. z + sumn (λ i. abs (nthQ (zipmul a1 b1) i)) (length a1)) e1
+    ∙ sumn_shift1 f (length a1)
+
+pub ref_bound :
+    (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w → nle m 32 →
+    close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+          (eval (refTree w x m)) (dot w x)
+ref_bound w x m hw hx hm =
+    let t = refTree w x m in
+    let d : depth t ≡ suc (suc (suc (suc (suc m)))) = refTree_depth w x m in
+    let hd : nle (depth t) 37 =
+        let e : nle (suc (suc (suc (suc (suc m))))) 37 = omega hm in
+        subst (λ z. nle z 37) (sym d) e in
+    let b : close (gamma37 * mag t + 1 // (2 ^ 112)) (eval t) (exact t) = row_bound37_112 t hd in
+    let b1 : close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+            (eval t) (exact t) =
+        subst (λ z. close (gamma37 * z + 1 // (2 ^ 112)) (eval t) (exact t))
+            (refTree_mag w x m hw hx) b in
+    subst (λ z. close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+            (eval t) z) (refTree_exact w x m hw hx) b1
