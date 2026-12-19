@@ -103,6 +103,8 @@ Contract v2 (`docs/contract.md` §9) keeps every rule of v1 and changes the widt
 proxy dot), and the reduction depth bound to D = m + 5 ≤ 69.
 
 Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transformers 5.27.1.
+Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.json`,
+`gguf-audit-llama.json`, `gguf-greedy.json`, `gguf-screen-llama.json`, `gguf-paired-llama.json`.
 
 - **Fixtures** (`tools/lfm3_extract.py`): FP32 body, 16 prompts × 24 greedy steps = 384
   positions; the reference token at each step is the argmax of `torch.mv` over the FP32
@@ -165,6 +167,11 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   the patched build checks the interval against the kernel score of every row per decoded
   token (`tools/gguf_audit_llama.py`, 4 prompts × 24 steps = 100 decoded positions):
   **0 violations**, worst bound use 12.8%, mean 3.43 survivors, 0 fallbacks, 2 seed changes.
+  Paired trials (`tools/gguf_paired_llama.py`, 4 prompts × 24 steps = 96 positions per run,
+  3 alternating rounds): tokens identical in 3/3 rounds; median **0.4885 tok/s dense vs
+  0.5136 tok/s screened (+5.1%)**; peak RSS **1.89 GB dense vs 2.22 GB screened** (the
+  screening state: INT6 codes as int8 262 MB + norms). Energy is not measured (no meter in
+  WSL).
 
 ## What is not claimed
 

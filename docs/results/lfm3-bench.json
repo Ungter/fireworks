@@ -1,0 +1,11 @@
+{
+ "positions": 96,
+ "v": 128000,
+ "d": 2048,
+ "bits": 6,
+ "rounds": 3,
+ "denseMsPerPosition": 30.011486697920493,
+ "screenMsPerPosition": 16.170576083330463,
+ "speedup": 1.85593181982292,
+ "meanRowsRescored": 2.9791666666666665
+}

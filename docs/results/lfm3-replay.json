@@ -1,0 +1,15 @@
+{
+ "model": "LiquidAI/LFM3-1.7B",
+ "revision": "f72dfe953f534820b0cbbbff63b003fd2d43ced5",
+ "v": 128000,
+ "d": 2048,
+ "bits": 6,
+ "positions": 384,
+ "mismatches": 0,
+ "referenceMismatches": 0,
+ "seedErrorsRescued": 4,
+ "meanRowsRescored": 4.307291666666667,
+ "fallbacks": 0,
+ "worstBoundUse": 0.12648734049227517,
+ "violations": 0
+}
