@@ -49,6 +49,21 @@ pub fn int6_decode(bits: u8) -> i8
     if v >= 32 { v - 64 } else { v }
 }
 
+/// Contract v2 head metadata: v > 0, 0 < d <= 2048 (64 blocks of 32), d % 32 == 0,
+/// v * d inside the i32 index range and the INT6 proxy dot inside INT32
+/// (d * 31 * 16383 < 2^31).
+#[total]
+pub fn metadata_ok(v: u32, d: u32) -> bool
+    ensures { result ≡ true → specs.MetaOk v d }
+{
+    v > 0
+        && d > 0
+        && d <= 2048
+        && d % 32 == 0
+        && (v as u64) * (d as u64) <= 2147483647
+        && (d as u64) * 31 * 16383 < 2147483648
+}
+
 /// The exact INT6xINT16 -> INT32 accumulation (contract v2: LFM3-1.7B width 2048).
 ///
 /// With d <= 2048 and codes clamped to +-31 (weights) and +-16383 (activations),

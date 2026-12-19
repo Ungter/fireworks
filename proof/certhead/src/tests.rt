@@ -1,7 +1,20 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{certified_pick, int6_decode, proxy_dot6};
+use crate::{certified_pick, int6_decode, metadata_ok, proxy_dot6};
+
+/// Contract v2 head metadata: LFM3-1.7B (128000 x 2048) passes, out-of-contract
+/// shapes are rejected.
+#[test]
+fn metadata_ok_cases() {
+    assert!(metadata_ok(128000, 2048));
+    assert!(metadata_ok(1, 1024));
+    assert!(!metadata_ok(0, 2048));
+    assert!(!metadata_ok(1, 0));
+    assert!(!metadata_ok(1, 2049));
+    assert!(!metadata_ok(1, 2047));
+    assert!(!metadata_ok(1048576, 2048));
+}
 
 /// Packed INT6 decode: 6-bit two's complement, bits 0..63 -> -32..31.
 #[test]

@@ -16,6 +16,12 @@ from std.Path use ◌≡◌
 abbrev pub AbsLe : ℕ → ℤ → Type 0
 AbsLe b n = neg_ℤ (pos b) ≤ℤ n × n ≤ℤ pos b
 
+-- contract v2 head metadata: v rows, width d <= 2048, v*d inside i32,
+-- and the INT6 proxy dot inside INT32 (d * 31 * 16383 < 2^31)
+abbrev pub MetaOk : ℕ → ℕ → Type 0
+MetaOk v d =
+    (0 < v) × (0 < d) × (d ≤ 2048) × (v * d ≤ 2147483647) × (d * 31 * 16383 < 2147483648)
+
 -- a decoded INT6 code: -32 <= n <= 31
 abbrev pub Int6Code : ℤ → Type 0
 Int6Code n = neg_ℤ (pos 32) ≤ℤ n × n ≤ℤ pos 31

@@ -153,6 +153,7 @@ bazel test  //examples/certhead:certhead_test       # PASSED (3 fixture tests)
 | `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `returns` |
 | `proxy_dot6` | contract v2 (LFM3-1.7B): exact INT6×INT16→INT32 accumulation for `d ≤ 2048` on decoded i8 codes clamped to ±31/±16383 (max partial sum 1,040,123,904 < 2^31), `result ≡ dot_sum` in ℤ; same invariant shape with `AbsLe (index * 31 * 16383)`; `loop-index-preserved` + `returns`. The packed 6-bit decoding itself is not proved here (TS `packInt6`/`unpackInt6` is tested) |
 | `int6_decode` | packed INT6 decode: for bits `0..63`, the 6-bit two's-complement value is in `[-32, 31]` (`specs.Int6Code`); a validated proxy block excludes the `-32` pattern so the `±31` requires of `proxy_dot6` hold |
+| `metadata_ok` | contract v2 head metadata: `v > 0`, `0 < d ≤ 2048`, `d % 32 == 0`, `v·d ≤ 2^31 − 1`, `d·31·16383 < 2^31` (`specs.MetaOk`); the LFM3-1.7B 128000×2048 head passes, out-of-contract shapes are rejected (tests) |
 | `dense_argmax` | `ensures Argmax z result`: lowest-ID argmax over the prefix (`loop-index-preserved`) |
 | `certified_pick` | `ensures Argmax z result` for the certified rule (seed rescore, tie-preserving `upper ≥ score` filter, lowest-ID tie-break, v/8 dense fallback): both `count + 1` overflow goals, `count-preserved` (survivor-count induction), `scan-init`, `scan-preserved` (5-case branch), `returns` |
 
