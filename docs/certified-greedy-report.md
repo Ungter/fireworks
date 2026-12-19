@@ -1,9 +1,11 @@
 # Certified greedy decoding · prototype experiment report
 
-Measurements behind `proposal-04-certhead.md`. Scope: **empirical only** —
+Measurements behind `proposal-04-certhead.md`. Scope: **empirical** —
 single-thread CPU, batch 1; paired sweep means in ms per generated token.
-Nothing here is a machine-checked guarantee; the Rattle proof is proposed, not
-demonstrated.
+The measurements here are not a guarantee; the machine-checked part is the
+row-bound arithmetic and FMA reference model in `proof/math/` (AnTT) plus the
+selection layer in `proof/certhead/` (Rattle) — see `docs/rattle-proof-status.md`
+for what is proved and the model links that remain open.
 
 ## What ran
 
@@ -81,25 +83,31 @@ of 896 positions — the guarantee is about the head step, not the model.
 
 ## TypeScript port and web demo
 
-`src/certhead/` ports the contract to TypeScript (same arithmetic, same double accumulation
-order, same tie rules — see `docs/contract.md`). On the pythia-14m fixtures it reproduces this
+`src/certhead/` ports the contract to TypeScript (same accumulation order, same tie rules —
+see `docs/contract.md`). The TS lane step `Math.fround(acc + w*x)` is double-rounded and is
+not bit-identical to the C++ FMA oracle: a binary64 sum on a binary32 midpoint can differ
+from `fmaf` by one binary32 ulp and flip a tie. On the pythia-14m fixtures it reproduces this
 report's harness statistics exactly: 0/384 screened-vs-dense disagreements, 5 seed errors
 rescued, mean 1.27 rows rescored (max 4), 0 fallbacks, worst bound use 38.3% on the audited
 subset (43.5% over the full 19.3M row checks in the C++ run). The browser demo replays the
 same 384 positions, runs the pythia-14m body in TypeScript (384/384 reference tokens
-reproduced) and measures its own timings client-side — see `README.md`.
+reproduced) and measures its own timings client-side — see `README.md`. The machine-checked
+row bound is for the FMA reference (`dense_dot`), not for the TS double-rounded scorer.
 
 ## What is not claimed
 
 - Not lossless INT8 compression of the whole model: the body and its cache are
   untouched, and body changes can change the head's input.
 - No proof yet that the **running** kernel computes valid bounds. The row-bound
-  arithmetic and the reference-reduction model are now machine-checked in AnTT
-  (`proof/math/`: tree error, fp64 norms, centre rounding, fp64 radius chain,
-  `refTree` for the contract §2 reduction, and the assembled `row_certified` —
-  see `docs/rattle-proof-status.md`) and the selection layer is proved in
-  Rattle (`proof/certhead/`); the remaining step is the refinement link from the
-  running quantization/norm/radius code to that model.
+  arithmetic and the FMA reference-reduction model are machine-checked in AnTT
+  (`proof/math/`: tree error at γ(m+5), fp64 norms, centre rounding, fp64 radius
+  chain, `refTree`, `row_certified`) and the selection layer is proved in Rattle
+  (`proof/certhead/`). `row_certified` is conditional on the model links listed in
+  `docs/rattle-proof-status.md` (rounded fp64 literals vs the exact-rational model,
+  the runtime γ rounding, and the comparison-preserving float bridge to the i64
+  pick). It models the C++ FMA reference, not the TS double-rounded scorer (see
+  `docs/contract.md` §2). The refinement link from the running
+  quantization/norm/radius code to that model is the remaining step.
 - 896 positions, one machine, three small models, batch 1, CPU only. No GPU,
   batch, or training claims.
 

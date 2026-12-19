@@ -1,26 +1,28 @@
 # Rattle proof — status
 
 Proposal steps 3–4 ("Test the hardest proof first", "Prove selection and fallback").
-Everything below is **machine-checked** by AnTT (the proof checker that Rattle
-uses); nothing here is assumed or paper-argued.
+Every statement in the tables below is **machine-checked** by AnTT (the proof
+checker that Rattle uses). What is *not* machine-checked is the link from the
+running code to the model — see "Open model links" below; `row_certified` is
+conditional on those links.
 
 ## Machine-checked so far (AnTT, standalone project `proof/math/`)
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
-(mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 106,
-Norm 62, Ref 46, Comp 36 — 268 declarations admitted, 0 rejected, 0 holes.
+(mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 111,
+Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
 |---|---|---|
 | Lagrange identity | `proof/math/src/Lib.antt` | `sqsum xs * sqsum ys ≡ dot xs ys * dot xs ys + lagrange xs ys` |
 | Cauchy–Schwarz (squared) | `proof/math/src/Lib.antt` | `dot xs ys * dot xs ys ≤ sqsum xs * sqsum ys` for `length xs ≡ length ys` — bounds the residual terms |
-| binary32 tree error | `proof/math/src/Tree.antt` | `tree_error`: `|eval t − exact t| ≤ bound t`, where `eval` rounds every leaf product and every sum to binary32 (uses `RattleFloats.Proofs.Rounding.fl_error`: `|fl x − x| ≤ 2^-24·|x| + 2^-150`) |
+| binary32 tree error | `proof/math/src/Tree.antt` | `tree_error`: `|eval t − exact t| ≤ bound t`, where a leaf rounds its product, a node rounds its sum, and a `plain` leaf is an exact (unrounded) value (for FMA chains) (uses `RattleFloats.Proofs.Rounding.fl_error`: `|fl x − x| ≤ 2^-24·|x| + 2^-150`) |
 | closed-form tree bound | `proof/math/src/Tree.antt` | `bound_le_closed`: `bound t ≤ ((1+u)^depth t − 1)·mag t + (2^depth t − 1)·(1+u)^depth t·e0` with `u = 2^-24`, `e0 = 2^-150` |
 | Bernoulli bound for γ | `proof/math/src/Tree.antt` | `Q_bernoulli`/`Q_gamma_mul`: `(1+u)^k·(1 − k·u) ≤ 1` and `((1+u)^k − 1)·(1 − k·u) ≤ k·u` for `k·u < 1` |
 | contract γ form | `proof/math/src/Tree.antt` | `gamma_cor`: `(1+u)^k − 1 ≤ (k·u)·inv(1 − k·u)` for `k·u < 1` (via `div_le` + `Order.mul_cancel`) |
 | closed form ≤ γ·mag + e0-term | `proof/math/src/Tree.antt` | `closed_le_gamma`: `closed t ≤ (D·u)·inv(1 − D·u)·mag t + (P D − 1)·Q D·e0` for `depth t ≤ D` |
 | numeric facts at D = 37 | `proof/math/src/Tree.antt` | `d37_lt`, `d37_half`, `Q37_le_two`, `tiny_num`: `2^38·2^-150 ≤ 10^-19` (machine-checked by the reals solver) |
-| **one-row reference error** | `proof/math/src/Tree.antt` | `row_bound37`: `\|eval t − exact t\| ≤ γ₃₇·mag t + 10^-19`, `γ₃₇ = 37u·inv(1−37u)`, for any reduction tree of `depth t ≤ 37` (covers `d ≤ 1024`) |
+| **one-row reference error** | `proof/math/src/Tree.antt` | `row_boundD`: `close (γ_D·mag t + 2^-112) (eval t) (exact t)` with `γ_D = D·u·inv(1−D·u)` for any reduction tree of `depth t ≤ D ≤ 37` (the contract's γ at `D = m+5`; `row_bound37_112` is the `D = 37` special case) |
 | fp64 accumulator, one step | `proof/math/src/Norm.antt` | `step_close`: `\|accStep acc a − (acc + a²)\| ≤ u64(2+u64)(acc + a²) + (2+u64)·e0₆₄` |
 | fp64 accumulator, whole fold | `proof/math/src/Norm.antt` | `fold_close`: `\|normAcc acc xs − (acc + sqsum xs)\| ≤ 4k·u64·T + 4k·e0₆₄·(1+u64)^k` for `k = length xs`, `k·u64 ≤ 1/8`, `acc + sqsum xs ≤ T` |
 | accumulator bounds | `proof/math/src/Norm.antt` | `acc_crude`/`acc_low`: `normAcc 0 xs` within `3·sqsum + 2·C64` and above `sqsum·(1 − 2^-38) − 2^-1000` (for the domain `VecOk`, `d ≤ 1024`) |
@@ -30,10 +32,39 @@ Norm 62, Ref 46, Comp 36 — 268 declarations admitted, 0 rejected, 0 holes.
 | **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·(1+2^-35) + 2^-112 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
 | **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
 | **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-112 ≤ R` |
-| **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the reference FP32 score satisfies `close (γ₃₇·Σ\|w_i x_i\| + 2^-112) z (dot w x)` |
-| **certified row bound** | `proof/math/src/Comp.antt` | `row_certified`: for a supported row/vector in the contract domain, `\|eval (refTree w x m) − center\| ≤ radR γ₃₇ ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center` — the whole chain assembled |
+| **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-112) z (dot w x)` at `D = m+5` |
+| **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain and the runtime γ `gammaR` with `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` discharges the γ rounding, `c12_close` the 1e-12 literal |
 
-`antt check src`: Lib 18, Tree 106, Norm 62, Ref 46, Comp 36 — 268 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 111, Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
+
+### Open model links (what `row_certified` is conditional on)
+
+The AnTT statements are proved; the following links between the model and the running code
+are not machine-checked yet (raised in review of commit `5930668`, all still open):
+
+1. **γ at the contract's D** — `row_boundD`/`ref_bound` now use `gammaD D` with `D = m+5`
+   (not γ₃₇). The runtime γ is the fp64 value `fl64(γ_D)`; `gamma_rounds` proves
+   `γ_D ≤ fl64(γ_D)·(1 + 2^-50)`, and `row_certified` takes the runtime `gammaR` with that
+   relation. `gammaR ≤ 1` is a hypothesis of `row_certified` (dischargeable: γ_D ≈ D·2^-24).
+2. **Rounded fp64 literals vs the exact-rational model** — `Norm.normVal` multiplies by the
+   exact rational slack `1 + 1/10^10` while the JS double `1.0000000001` is slightly above it
+   (the transfer `normVal_JS ≥ normVal_model` needs `fl64(1+1/10^10) ≥ 1+1/10^10`, checked
+   numerically, not proved in AnTT); the bracket uses the exact `1/10^12` while the JS double
+   is below it by ≤ `2^-91` (`c12_close`), a deficit absorbed by the `1 + 2^-35` margin.
+   `radius_dominates` uses the rounded `slackC = fl64(1+1/10^10)` and `tinyC = fl64(1e-19)`.
+3. **TS double-rounded reference** — the TS scorer (`Math.fround(acc + w*x)`) is
+   double-rounded and can differ from the FMA reference (`dense_dot`) by one binary32 ulp at
+   a midpoint, flipping ties. `refTree` models the **FMA** reduction; a TS bound would add a
+   per-step `2^-53` relative term (`≤ D·2^-53·mag`) not covered by `γ = gu/(1−gu)`.
+4. **Domain of W** — `VecOk B2` requires `|w_i| ≤ 2^20` and `w_i = 0` or `|w_i| ≥ 2^-149`.
+   FP16/INT8 reconstructions satisfy it; a BF16 or INT4 reconstruction at peak `2^20` can land
+   slightly above `2^20` and is outside the proved domain (`docs/contract.md` §1).
+5. **Float bridge to the pick** — `proof/certhead/src/lib.rt` consumes `i64` scores and
+   upper bounds; the running code compares fp64 values. A comparison-preserving float→int
+   bridge, monotonicity of `upper = center + radius` and FP32-score representability in FP64
+   are still to be stated and proved.
+6. **Kernel refinement (step 8)** — the running quantization / norm / centre / radius /
+   upper-bound code paths are not yet connected to the modelled quantities.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -65,11 +96,14 @@ concrete tie fixture and returns 0; its verdict is the backend's
 ### Scope of the claim
 
 This proves the **selection layer** (integer accumulation + certified pick over
-given scores and upper bounds). The one-row **bound** (that `upper_i` covers
-the reference FP32 score) is the AnTT math in `proof/math/`: the reference
-tree error (`row_bound37_112`), the fp64 norm domination (`norm_dominates`),
-the centre rounding (`centre_close`), the fp64 radius chain
-(`radius_dominates`) and the composition (`row_bound`).
+given scores and upper bounds). The one-row **bound** arithmetic is the AnTT
+math in `proof/math/`: the reference tree error at `γ_D` (`row_boundD`), the
+fp64 norm domination (`norm_dominates`), the centre rounding (`centre_close`),
+the fp64 radius chain (`radius_dominates`), the composition (`row_bound`) and
+the FMA reference model (`refTree`, `ref_bound`), assembled in `row_certified`.
+`row_certified` is conditional on the open model links listed above (the
+rounded-literal transfer, the TS double-rounded scorer, the W domain and the
+float bridge to the pick) — it is **not** a proof about the running code yet.
 
 - **Proof checklist** (steps 3–4 of the proposal):
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
@@ -79,11 +113,11 @@ the centre rounding (`centre_close`), the fp64 radius chain
   5. ~~radius arithmetic in fp64 and centre rounding~~ — done (`radius_dominates`, `centre_close`);
   6. ~~composition: `|eval t − centre| ≤ radius`~~ — done (`row_bound`);
   7. ~~the modelling link `eval t` / `dot w x` / `mag t` for the reference FP32
-     reduction~~ — done (`Ref.antt`: `refTree`, `refTree_exact`, `refTree_mag`,
-     `refTree_depth`, `ref_bound`; assembled in `row_certified`);
+     reduction~~ — done for the FMA reference (`Ref.antt`: `refTree`, `refTree_exact`, `refTree_mag`,
+     `refTree_depth`, `ref_bound`; assembled in `row_certified` at `D = m+5`);
   8. the Rattle kernel refinement: show the running code computes these values
      (the quantization, norm, centre, radius and upper-bound code paths, and the
-     correspondence with the modelled quantities).
+     correspondence with the modelled quantities) — **open**; see "Open model links".
 
 Notes (found while wiring the composition):
 - the JS literal `1e-19` is a binary64 slightly **below** 1/10^19; the sharp tree e0
@@ -92,6 +126,8 @@ Notes (found while wiring the composition):
 - the JS literal `1.0000000001` is the double `1 + 1.0000000827e-10`; with the fp64
   roundings on the radius chain the guaranteed factor is `1 + 2^-35` (still ≥ 1), so
   `row_bound` and `radius_dominates` use `(1 + 2^-35)`.
+- the runtime γ is `fl64(γ_D)`; `gamma_rounds` proves `γ_D ≤ fl64(γ_D)·(1 + 2^-50)`,
+  which `row_certified` takes as its `gammaR` relation.
 
 ## How to resume
 

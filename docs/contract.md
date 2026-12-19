@@ -8,7 +8,7 @@ check. The C++ harness in `experiments/certhead.cpp` is the oracle, not trusted 
 | | |
 |---|---|
 | Hidden vector `x` | binary32 values, length `d`. Domain: every `|x_i| ≤ 2^20` and (`x_i = 0` or `|x_i| ≥ 2^-40`). NaN / ±Inf rejected. |
-| Head rows `W` | `v × d`, packed FP16 or BF16 bits. Packing exactness is checked, never rounded. |
+| Head rows `W` | `v × d`, packed FP16 or BF16 bits. Packing exactness is checked, never rounded. The proved domain also requires every decoded weight `|w_i| ≤ 2^20` and (`w_i = 0` or `|w_i| ≥ 2^-149`) — satisfied by the FP16 and INT8 reconstructions; a BF16 or INT4 reconstruction at peak `2^20` can land slightly above `2^20` (e.g. `1048576.046875`) and is outside the proved domain. |
 | Shape | `d % 32 == 0`, `d ≤ 1024`, `v ≥ 1`. |
 
 Out-of-domain input raises `DomainError`; the screened path must not be used (the demo falls
@@ -24,8 +24,13 @@ Port of `dense_dot` in `experiments/certhead.cpp`:
 - weights decoded exactly from FP16/BF16; `x` read straight from binary32.
 
 In TypeScript each lane step is `Math.fround(acc + w*x)`: the product of two binary32 values
-is exact in binary64, the double sum rounds once, the narrowing rounds once more. The
-double-rounding deviation is bounded by ~1 ulp53, far below the radius slack terms.
+is exact in binary64, the sum rounds to binary64, the narrowing rounds to binary32. This is a
+**double-rounded** step, not a single-rounded FMA: when the binary64 sum lands on a binary32
+midpoint the result can differ from `fmaf` by one binary32 ulp, and that can flip a tie in the
+final score. The TS port and the C++ FMA oracle (`dense_dot`) are therefore not bit-identical;
+the machine-checked row bound (`docs/rattle-proof-status.md`) models the FMA reduction. A bound
+for the TS double-rounded reduction needs an extra per-step `2^-53` relative term
+(`≤ D·2^-53·mag`), which the contract's `γ = gu/(1−gu)` does not include.
 
 **Winner:** the lowest token ID among maximum `z_i` (strict `>` scan from index 0).
 
@@ -85,7 +90,7 @@ center as `score`; `incumbentTies` drops the `i < best` tie rule in step 4.
 | adversarial suite (aligned residuals, domain edges, rne ties, extreme codes, duplicate-row ties, fallback boundary, hill-climb bound-ratio search) | `test/adversarial.test.ts` | pass, 0 violations |
 | real-data replay, pythia-14m, 384 positions | `test/model.test.ts` + Replay tab | 0/384 screen ≠ dense, 5 seed errors rescued, mean 1.27 rows rescored — matches the C++ harness |
 | real-data replay, SmolLM2-135M, 384 positions | Replay tab (artifact) | see demo |
-| machine-checked row-bound arithmetic (tree error, fp64 norms, centre rounding, fp64 radius chain, reference reduction model, composition `|eval t − center| ≤ R`) | `proof/math/` (AnTT) | **proved** — see `docs/rattle-proof-status.md` |
+| machine-checked row-bound arithmetic (tree error at γ(m+5), fp64 norms, centre rounding, fp64 radius chain, FMA reference reduction model, composition `|eval t − center| ≤ R`) | `proof/math/` (AnTT) | **proved** for the FMA reference (`dense_dot`), conditional on the fp64 rounding of the model literals and on the runtime γ rounding (`docs/rattle-proof-status.md` lists the open model links) |
 | machine-checked selection layer (integer accumulation, certified pick, fallback) | `proof/certhead/` (Rattle) | **proved** |
 | **machine-checked proof that the running kernel computes valid bounds** | Rattle refinement backend | **proposed, not yet done** — the arithmetic and the reference-reduction model are proved; the remaining step is the link from the running quantization/norm/radius code to that model |
 

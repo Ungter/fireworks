@@ -12,11 +12,13 @@ const tree = new Float64Array(8)
  *   then FP32 pairwise sums (a+b)+(c+e), then a 128-bit fold and a 4->2->1
  *   shuffle fold, each addition rounded to FP32.
  *
- * `Math.fround(acc + w * x)` is a single-rounded FP32 FMA for FP32 operands:
- * the product of two binary32 values is exact in binary64, the double sum
- * rounds once, and the narrowing rounds once more (a double-rounding deviation
- * bounded far below the radius slack terms). Weights are packed FP16/BF16
- * decoded exactly; inputs come straight from a Float32Array.
+ * `Math.fround(acc + w * x)` is a DOUBLE-rounded step, not a single-rounded
+ * FMA: the product of two binary32 values is exact in binary64, the sum rounds
+ * to binary64, then the narrowing rounds to binary32. When the binary64 sum
+ * lands on a binary32 midpoint the result can differ from `fmaf` by one
+ * binary32 ulp and flip a tie — so this scorer is not bit-identical to the C++
+ * FMA oracle. Weights are packed FP16/BF16 decoded exactly; inputs come
+ * straight from a Float32Array.
  */
 export function denseDot(w: Uint16Array, off: number, x: Float32Array, d: number, bf16: boolean): number {
   lanes.fill(0)

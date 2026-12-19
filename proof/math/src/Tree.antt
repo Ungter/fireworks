@@ -37,7 +37,8 @@ pub data ETree : Type 0 where
   -- an exact value, never rounded: the product fed to a fused multiply-add
   plain : ℚ → ETree
 
--- the FP32 reduction: every leaf product and every sum rounds to binary32
+-- the FP32 reduction: a leaf rounds its product to binary32, a node rounds its sum,
+-- and a plain leaf is an exact (unrounded) value, as fed to an FMA
 abbrev pub eval : ETree → ℚ
 eval (leaf p) = fl binary32 p
 eval (node l r) = fl binary32 (eval l + eval r)

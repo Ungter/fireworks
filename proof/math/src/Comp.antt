@@ -126,7 +126,7 @@ gamma37_nonneg =
 pub row_bound :
     (t : ETree) (w x wq xq : List ℚ) (orig_w err_w approx_w orig_x err_x center R : ℚ)
     (gamma gammaR : ℚ)
-    → 𝟘 ≤ gamma → 𝟘 ≤ gammaR → gamma ≤ gammaR * (𝟙 + 1 // (2 ^ 51))
+    → 𝟘 ≤ gamma → 𝟘 ≤ gammaR → gamma ≤ gammaR * (𝟙 + 1 // (2 ^ 50))
     → close (gamma * mag t + 1 // (2 ^ 112)) (eval t) (exact t)
     → length w ≡ length x → length w ≡ length wq → length w ≡ length xq
     → exact t ≡ dot w x
@@ -195,12 +195,12 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
             gamma * orig_w * orig_x + 1 // (2 ^ 112) + err_w * orig_x
             + approx_w * err_x + abs (dot wq xq - center) =
         lin (q2 & p3) (reify atom) unfold follows in tt in
-    let hrel_fact : 𝟘 ≤ gammaR * (𝟙 + 1 // (2 ^ 51)) - gamma = lin (hrel) (reify atom) unfold follows in tt in
-    let prod1 : 𝟘 ≤ (gammaR * (𝟙 + 1 // (2 ^ 51)) - gamma) * (orig_w * orig_x) =
+    let hrel_fact : 𝟘 ≤ gammaR * (𝟙 + 1 // (2 ^ 50)) - gamma = lin (hrel) (reify atom) unfold follows in tt in
+    let prod1 : 𝟘 ≤ (gammaR * (𝟙 + 1 // (2 ^ 50)) - gamma) * (orig_w * orig_x) =
         mul_nonneg _ _ hrel_fact (mul_nonneg _ _ how hox) in
-    let small : 𝟘 ≤ 1 // (2 ^ 35) - 1 // (2 ^ 51) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let small : 𝟘 ≤ 1 // (2 ^ 35) - 1 // (2 ^ 50) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
     let gw_nn : 𝟘 ≤ gammaR * orig_w = mul_nonneg _ _ hgR how in
-    let prod2 : 𝟘 ≤ gammaR * orig_w * orig_x * (1 // (2 ^ 35) - 1 // (2 ^ 51)) =
+    let prod2 : 𝟘 ≤ gammaR * orig_w * orig_x * (1 // (2 ^ 35) - 1 // (2 ^ 50)) =
         mul_nonneg _ _ (mul_nonneg _ _ gw_nn hox) small in
     let prod3 : 𝟘 ≤ err_w * orig_x * (1 // (2 ^ 35)) =
         mul_nonneg _ _ (mul_nonneg _ _ hew hox) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
@@ -208,7 +208,7 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
         mul_nonneg _ _ (mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt))
             (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
     let total : abs (eval t - center) ≤
-            ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 51)) + 1 // (2 ^ 112) =
+            ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112) =
         lin (q3 & p4 & prod1) (reify atom) unfold follows in tt in
     let g1 : 𝟘 ≤ gammaR * orig_w = mul_nonneg _ _ hgR how in
     let g2 : 𝟘 ≤ gammaR * orig_w + err_w = lin (g1 & hew) (reify atom) unfold follows in tt in
@@ -220,15 +220,15 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
         lin (g3 & g4 & g5) (reify atom) unfold follows in tt in
     let rest_nn : 𝟘 ≤ err_w * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12)) =
         lin (mul_nonneg _ _ hew hox & g4 & g5) (reify atom) unfold follows in tt in
-    let half51 : 𝟘 ≤ 1 // (2 ^ 51) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
-    let small : 𝟘 ≤ 1 // (2 ^ 35) - 1 // (2 ^ 51) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
-    let step1 : ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 51)) + 1 // (2 ^ 112)
+    let half51 : 𝟘 ≤ 1 // (2 ^ 50) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let small : 𝟘 ≤ 1 // (2 ^ 35) - 1 // (2 ^ 50) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let step1 : ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112)
             ≤ ((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112) =
         lin (X_nn & rest_nn & half51 & small & (X_nn ✕ small) & (rest_nn ✕ half51)) (reify atom) unfold follows in tt in
     ≤_trans (abs (eval t - center))
         (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
         R (≤_trans (abs (eval t - center))
-            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 51)) + 1 // (2 ^ 112))
+            (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + gammaR * orig_w * orig_x * (1 // (2 ^ 50)) + 1 // (2 ^ 112))
             (((gammaR * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
             total step1) hR
 
@@ -236,6 +236,9 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R gamma gammaR
 
 u64_le : u64 ≤ 1 // (2 ^ 52)
 u64_le = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+u64_nn : 𝟘 ≤ u64
+u64_nn = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
 
 e0_nn : 𝟘 ≤ e064
 e0_nn = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
@@ -678,7 +681,7 @@ pub row_certified :
     center ≡ fl binary64 (dot qw qx * fl binary64 (sx * sw)) →
     (dot qw qx ≡ 𝟘 ⊎ 𝟙 ≤ abs (dot qw qx)) → abs (dot qw qx) ≤ nat (2 ^ 31) →
     (sx ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sx) → (sw ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sw) →
-    𝟘 ≤ gammaR → gammaR ≤ 𝟙 → gammaD (nadd m 5) ≤ gammaR * (𝟙 + 1 // (2 ^ 51)) →
+    𝟘 ≤ gammaR → gammaR ≤ 𝟙 → gammaD (nadd m 5) ≤ gammaR * (𝟙 + 1 // (2 ^ 50)) →
     abs (eval (refTree w x m) - center) ≤
       radR gammaR (normVal w) (normVal (subv w (smul sw qw))) (normVal x)
            (normVal (smul sw qw)) (normVal (subv x (smul sx qx))) center
@@ -735,3 +738,24 @@ row_certified w x qw qx m sw sx center gammaR hw hx hm hqw hqx okw okx okwq okxq
         hgD hgR hrel tb2 (sym hx) (sym lwq) (sym lxq) (refTree_exact w x m hw hx) ml
         (normVal_nonneg w) (normVal_nonneg (subv w wq)) (normVal_nonneg wq) (normVal_nonneg x) (normVal_nonneg (subv x xq))
         b_w b_dw b_wq b_x b_dx cc rd
+
+-- the fp64 literal 1e-12 is within 2^-91 below 1/10^12
+c12_close : 1 // (10 ^ 12) - 1 // (2 ^ 91) ≤ fl binary64 (1 // (10 ^ 12))
+c12_close =
+    let ff = fl_abs_error binary64 (1 // (10 ^ 12)) in
+    let ab : abs (1 // (10 ^ 12)) ≡ 1 // (10 ^ 12) = abs_of_nonneg ℚ_algebra (1 // (10 ^ 12)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+    lin (subst (λ z. abs (fl binary64 (1 // (10 ^ 12)) - 1 // (10 ^ 12)) ≤ u64 * z + e064) ab ff
+          & neg-≤-abs ℚ_algebra (fl binary64 (1 // (10 ^ 12)) - 1 // (10 ^ 12)) & u64_le & u64_nn & e0_nn)
+        (reify atom) unfold follows in tt
+
+-- the runtime gamma = fl64(gammaD D) is at most a factor 1 + 2^-50 below gammaD D
+gamma_rounds : (D : ℕ) → nat D * u < 𝟙 → 1 // (2 ^ 24) ≤ gammaD D →
+    gammaD D ≤ fl binary64 (gammaD D) * (𝟙 + 1 // (2 ^ 50))
+gamma_rounds D hlt hge =
+    let gnn : 𝟘 ≤ gammaD D = gammaD_nonneg D hlt in
+    let ff = fl_abs_error binary64 (gammaD D) in
+    let ab : abs (gammaD D) ≡ gammaD D = abs_of_nonneg ℚ_algebra (gammaD D) gnn in
+    let f0 : abs (fl binary64 (gammaD D) - gammaD D) ≤ u64 * gammaD D + e064 =
+        subst (λ z. abs (fl binary64 (gammaD D) - gammaD D) ≤ u64 * z + e064) ab ff in
+    lin (f0 & neg-≤-abs ℚ_algebra (fl binary64 (gammaD D) - gammaD D) & hge & gnn & u64_le & u64_nn & e0_nn)
+        (reify atom) unfold follows in tt
