@@ -88,8 +88,9 @@ Speed up greedy decoding without changing the winning token. Our edge target is 
 <b>LFM3-1.7B baseline (contract v2):</b> width 2,048, INT6 proxy, depth D ≤ 69 — 384 positions
             replayed through the C++ oracle with 0 decision errors and 0 bound violations (4 seed errors
             rescued, mean 4.31 rows rescored). The tied Q6_K head of the official Q4_K_M GGUF was screened
-            against llama.cpp’s Q6_K×Q8_K kernel on the same vectors: 0 violations, 0 mismatches
-            (measured, not yet proved — see <a href="/docs/certified-greedy-report.md">the report</a>).
+            against a NumPy emulation of llama.cpp’s Q6_K×Q8_K kernel on the same vectors (certificate
+            computed on the Q8_K-reconstructed input): 0 violations, 0 mismatches — measured, not proved;
+            see <a href="/docs/certified-greedy-report.md">the report</a>.
         </p>
       </div>
 

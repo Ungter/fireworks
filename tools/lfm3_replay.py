@@ -48,6 +48,7 @@ def main():
         raise SystemExit('create_head failed')
     audit = (ct.c_double * 4)()
     mismatches = 0
+    referenceMismatches = 0
     rescued = 0
     rescored = 0
     fallbacks = 0
@@ -64,8 +65,8 @@ def main():
             if z_screen != z_dense:
                 mismatches += 1
             if z_dense != int(tokens[i]):
-                print(f'position {i}: dense {z_dense} != extracted reference {int(tokens[i])}')
-            if audit[0] != z_dense:
+                referenceMismatches += 1
+            if audit[0] != z_dense and z_screen == z_dense:
                 rescued += 1
             rescored += int(audit[1])
             fallbacks += int(audit[2])
@@ -75,6 +76,7 @@ def main():
     out = {
         'model': meta['model'], 'revision': meta['revision'], 'v': v, 'd': width,
         'bits': args.bits, 'positions': positions, 'mismatches': mismatches,
+        'referenceMismatches': referenceMismatches,
         'seedErrorsRescued': rescued, 'meanRowsRescored': rescored / positions,
         'fallbacks': fallbacks, 'worstBoundUse': worst, 'violations': 0,
     }

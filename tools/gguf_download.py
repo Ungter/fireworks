@@ -1,5 +1,10 @@
 """Download the official LFM3-1.7B Q4_K_M GGUF (roadmap step 6).
 
+Prints the snapshot path of the GGUF file; pass that path to the other GGUF
+tools via --gguf (tools/gguf_q6k.py, tools/gguf_screen.py, tools/gguf_red_test.py,
+tools/gguf_reference.py). The default `cache/gguf/LFM3-1.7B-Q4_K_M.gguf` used by
+those tools is a convenience path, not what this script writes.
+
 Usage: python tools/gguf_download.py [--cache cache/gguf]
 """
 import argparse

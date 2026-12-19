@@ -45,10 +45,21 @@ The BF16 FMA model and symmetric INT6 limits above do not establish Q6_K parity.
 - Audit every row on saved vectors, then compare token sequences and throughput on the same
   file with screening off and on. Report these results separately from BF16.
 
+Measured so far (not proved, not integrated into llama.cpp): `tools/gguf_q6k.py` reads the
+tied `token_embd.weight` (Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block,
+215.0 MB) from the official GGUF and dequantizes it with `dequantize_row_q6_K`;
+`tools/gguf_screen.py` screens the Q6_K head against a NumPy emulation of the pinned
+llama.cpp Q6_K×Q8_K functions (native cross-check 8/8 argmax). The certificate must be
+computed on the Q8_K-reconstructed input x̂ = d·[b]·qs, not on x: `tools/gguf_red_test.py`
+keeps a crafted valid x where an x-based radius leaves the dense ID outside its interval and
+the screen picks wrong. With the x̂-based certificate: 384 saved vectors, 0 violations,
+0 mismatches (simulated shortlist). The kernel bounds (Q8_K activation quantization, Q6_K
+dequantization, block scales, native accumulation) remain open.
+
 ## Machine-checked so far (AnTT, standalone project `proof/math/`)
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
-(mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 111,
+(mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 122,
 Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
@@ -61,17 +72,17 @@ Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
 | contract γ form | `proof/math/src/Tree.antt` | `gamma_cor`: `(1+u)^k − 1 ≤ (k·u)·inv(1 − k·u)` for `k·u < 1` (via `div_le` + `Order.mul_cancel`) |
 | closed form ≤ γ·mag + e0-term | `proof/math/src/Tree.antt` | `closed_le_gamma`: `closed t ≤ (D·u)·inv(1 − D·u)·mag t + (P D − 1)·Q D·e0` for `depth t ≤ D` |
 | numeric facts at D = 37 | `proof/math/src/Tree.antt` | `d37_lt`, `d37_half`, `Q37_le_two`, `tiny_num`: `2^38·2^-150 ≤ 10^-19` (machine-checked by the reals solver) |
-| **one-row reference error** | `proof/math/src/Tree.antt` | `row_boundD`: `close (γ_D·mag t + 2^-112) (eval t) (exact t)` with `γ_D = D·u·inv(1−D·u)` for any reduction tree of `depth t ≤ D ≤ 37` (the contract's γ at `D = m+5`; `row_bound37_112` is the `D = 37` special case) |
+| **one-row reference error** | `proof/math/src/Tree.antt` | `row_boundD69`: `close (γ_D·mag t + 2^-80) (eval t) (exact t)` with `γ_D = D·u·inv(1−D·u)` for any reduction tree of `depth t ≤ D ≤ 69` (v1 `row_boundD` / `row_bound37_112` keep the 2^-112 tail for `D ≤ 37`) (the contract's γ at `D = m+5`; `row_bound37_112` is the `D = 37` special case) |
 | fp64 accumulator, one step | `proof/math/src/Norm.antt` | `step_close`: `\|accStep acc a − (acc + a²)\| ≤ u64(2+u64)(acc + a²) + (2+u64)·e0₆₄` |
 | fp64 accumulator, whole fold | `proof/math/src/Norm.antt` | `fold_close`: `\|normAcc acc xs − (acc + sqsum xs)\| ≤ 4k·u64·T + 4k·e0₆₄·(1+u64)^k` for `k = length xs`, `k·u64 ≤ 1/8`, `acc + sqsum xs ≤ T` |
-| accumulator bounds | `proof/math/src/Norm.antt` | `acc_crude`/`acc_low`: `normAcc 0 xs` within `3·sqsum + 2·C64` and above `sqsum·(1 − 2^-38) − 2^-1000` (for the domain `VecOk`, `d ≤ 1024`) |
-| root bound | `proof/math/src/Norm.antt` | `root_sq_ge`: `x − 2^-2240 ≤ root x·root x` for `0 ≤ x ≤ 2^52` |
-| rounded sqrt | `proof/math/src/Norm.antt` | `sqrt_dom`: `x·(1 − 2^-52) − 2^-1040 ≤ (fl64(root_to_round x))²` for `2^-299 ≤ x ≤ 2^52` |
-| **stored norm dominates** | `proof/math/src/Norm.antt` | `norm_dominates`: `sqsum xs ≤ normVal xs·normVal xs` for any `VecOk` list of length ≤ 1024 — the fp64 squares → sequential sum → correctly rounded sqrt → ×slack chain, all rounding included |
+| accumulator bounds | `proof/math/src/Norm.antt` | `acc_crude`/`acc_low`: `normAcc 0 xs` within `3·sqsum + 2·C64` and above `sqsum·(1 − 2^-38) − 2^-1000` (for the domain `VecOk`, `d ≤ 2048`) |
+| root bound | `proof/math/src/Norm.antt` | `root_sq_ge`: `x − 2^-2240 ≤ root x·root x` for `0 ≤ x ≤ 2^53` |
+| rounded sqrt | `proof/math/src/Norm.antt` | `sqrt_dom`: `x·(1 − 2^-52) − 2^-1040 ≤ (fl64(root_to_round x))²` for `2^-299 ≤ x ≤ 2^53` |
+| **stored norm dominates** | `proof/math/src/Norm.antt` | `norm_dominates`: `sqsum xs ≤ normVal xs·normVal xs` for any `VecOk` list of length ≤ 2048 — the fp64 squares → sequential sum → correctly rounded sqrt → ×slack chain, all rounding included |
 | **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·(1+2^-35) + 2^-112 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
 | **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
-| **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-112 ≤ R` |
-| **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-112) z (dot w x)` at `D = m+5` |
+| **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-80 ≤ R` |
+| **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-80) z (dot w x)` at `D = m+5 ≤ 69` (`nle m 64`) |
 | **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain, a runtime γ `gammaR` with `0 ≤ gammaR ≤ 1` and `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` and `c12_close` are standalone lemmas (only `gamma_rounds` has premises; neither is a transfer through the rounded chain) |
 
 `antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40 — 289 declarations admitted, 0 rejected, 0 holes.
@@ -123,14 +134,14 @@ tests pass:
 ```
 bazel build //examples/certhead:certhead            # exit 0: library proven
 bazel build //examples/certhead/app:certhead_app    # exit 0: verdict + verified binary
-bazel test  //examples/certhead:certhead_test       # PASSED (2 fixture tests)
+bazel test  //examples/certhead:certhead_test       # PASSED (3 fixture tests)
 ./bazel-bin/examples/certhead/app/certhead_app      # exit 0
 ```
 
 | function | proven contract |
 |---|---|
-| `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `
-| `proxy_dot6` | contract v2 (LFM3-1.7B): exact INT6×INT16→INT32 accumulation for `d ≤ 2048` with codes clamped to ±31/±16383 (max partial sum 1,040,123,904 < 2^31), `result ≡ dot_sum`; same invariant shape with `AbsLe (index * 31 * 16383)` |returns` |
+| `proxy_dot` | exact INT8×INT16→INT32 accumulation: no i32 overflow for `d ≤ 1024` with codes clamped to ±127/±16383 (max partial sum 2,130,576,384 < 2^31), `result ≡ dot_sum` in ℤ; `loop-index-preserved` + `returns` |
+| `proxy_dot6` | contract v2 (LFM3-1.7B): exact INT6×INT16→INT32 accumulation for `d ≤ 2048` on decoded i8 codes clamped to ±31/±16383 (max partial sum 1,040,123,904 < 2^31), `result ≡ dot_sum` in ℤ; same invariant shape with `AbsLe (index * 31 * 16383)`; `loop-index-preserved` + `returns`. The packed 6-bit decoding itself is not proved here (TS `packInt6`/`unpackInt6` is tested) |
 | `dense_argmax` | `ensures Argmax z result`: lowest-ID argmax over the prefix (`loop-index-preserved`) |
 | `certified_pick` | `ensures Argmax z result` for the certified rule (seed rescore, tie-preserving `upper ≥ score` filter, lowest-ID tie-break, v/8 dense fallback): both `count + 1` overflow goals, `count-preserved` (survivor-count induction), `scan-init`, `scan-preserved` (5-case branch), `returns` |
 
@@ -170,8 +181,8 @@ float bridge to the pick) — it is **not** a proof about the running code yet.
 
 Notes (found while wiring the composition):
 - the JS literal `1e-19` is a binary64 slightly **below** 1/10^19; the sharp tree e0
-  term is `2^-112` (`row_bound37_112`), so `TINY = fl64(1e-19) ≥ 2^-112` holds with
-  room to spare — the composition uses the `2^-112` form.
+  term is `2^-80` (`e0_tail_69`, `row_boundD69`), so `TINY = fl64(1e-19) ≥ 2^-80` holds with
+  room to spare — the composition uses the `2^-80` form (v1 2^-112 for `D ≤ 37` is a special case).
 - the JS literal `1.0000000001` is the double `1 + 1.0000000827e-10`; with the fp64
   roundings on the radius chain the guaranteed factor is `1 + 2^-35` (still ≥ 1), so
   `row_bound` and `radius_dominates` use `(1 + 2^-35)`.

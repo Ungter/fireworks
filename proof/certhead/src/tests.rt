@@ -3,12 +3,12 @@
 
 use crate::{certified_pick, proxy_dot6};
 
-/// Contract v2: the INT6xINT16 dot at the INT6 and INT16 limits.
+/// Contract v2: the INT6xINT16 dot at the INT6 and INT16 limits (decoded i8 codes).
 #[test]
 fn proxy_dot6_extremes() {
-    let qw: [i8; 4] = [31, -31, 31, -31];
-    let qx: [i16; 4] = [16383, 16383, -16383, -16383];
-    assert!(proxy_dot6(&qw, &qx) == 0);
+    let qw: [i8; 4] = [31, -31, 15, 0];
+    let qx: [i16; 4] = [16383, 16383, 16383, 16383];
+    assert!(proxy_dot6(&qw, &qx) == 245745);
 }
 
 /// A row with a loose upper bound is kept and rescored; a tie with the seed

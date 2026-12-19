@@ -64,7 +64,7 @@ export class CertHead {
   readonly v: number
   readonly d: number
   readonly bf16: boolean
-  /** proxy code width: 4, 6 or 8 bits (symmetric limit 15, 31 or 127) */
+  /** proxy code width: 4, 6 or 8 bits (symmetric limit 7, 31 or 127) */
   readonly bits: number
   /** symmetric weight-code limit for this proxy */
   readonly limit: number

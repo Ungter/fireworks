@@ -111,7 +111,7 @@ three numbers: the width limit, the proxy bit width and the block count.
 | | v1 | v2 (LFM3-1.7B) |
 |---|---|---|
 | width `d` | `d ≤ 1024` (32 blocks) | `d ≤ 2048` (64 blocks), `d % 32 == 0` |
-| proxy codes | INT8 (±127) or INT4 (±15) | **INT6 (±31)**, still INT8/INT4 where they fit |
+| proxy codes | INT8 (±127) or INT4 (±7) | **INT6 (±31)**, still INT8/INT4 where they fit |
 | activation codes | INT16 (±16,383) | same |
 | reduction depth `D = d/32 + 5` | `D ≤ 37` | `D ≤ 69` |
 
@@ -135,7 +135,8 @@ three numbers: the width limit, the proxy bit width and the block count.
   keep `i ≠ seed` with `upper_i ≥ score` (ties kept); fallback to the dense pass when more
   than `v/8` survive; lowest-ID argmax of the rescored rows.
 - **Proof status for v2.** The AnTT row bound is proved at `γ_D` for any `D ≤ 69`
-  (`gammaD`, `closed_le_D`, `row_boundD`, tail `2^-80`), the norm domination for lists up to
-  2,048 entries (`norm_dominates`, `VecOk`), and the selection layer for integer dots up to
-  `1,040,123,904`. The Rattle `proxy_dot` contract is extended to `d = 2048`, weight limit 31.
-  The open model links of §7 apply unchanged.
+  (`gammaD`, `closed_le_D69`, `row_boundD69`, tail `2^-80`), the norm domination for lists
+  up to 2,048 entries (`norm_dominates`, `VecOk`), and the selection layer for integer dots
+  up to `1,040,123,904`. Rattle `proxy_dot6` proves the INT6×INT16 accumulation on decoded
+  i8 codes for `d ≤ 2048` (weight limit 31); the packed 6-bit decoding is tested in TS
+  (`packInt6`/`unpackInt6`), not proved. The open model links of §7 apply unchanged.

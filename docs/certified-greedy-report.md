@@ -115,29 +115,40 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
 - **Head-step timing** (`tools/lfm3_bench.py`, C++ oracle, same process, 96 positions × 3
   alternating rounds, audit off): dense BF16 scan **30.0 ms/position**, INT6 screen
   **16.2 ms/position — 1.86×** on this x86-64 box (mean 2.98 rows rescored of 128,000).
-  Head step only, not end-to-end; the oracle stores the proxy codes as unpacked int8
-  (262 MB) rather than packed INT6 (196.6 MB), so a packed proxy would cut its reads further.
+  Head step only, not end-to-end, single-threaded (the 24 threads belong to the extraction),
+  unpacked head data (BF16 head 524 MB, INT6 codes as int8 262 MB — not the packed 196.6 MB
+  INT6 form), no body, no cache, no tokenizer.
 - **Proofs at v2**: AnTT `proof/math` re-checked cold at width ≤ 2,048 and D ≤ 69 — 289
   declarations admitted, 0 rejected (norm domination for 2,048 entries, `sqsum ≤ 2^51`,
   `acc ≤ 2^53`, `normVal ≤ 2^31`, `row_boundD69` with tail 2^-80); Rattle `proxy_dot6`
   (INT6×INT16, `d ≤ 2048`, max partial sum 1,040,123,904 < 2^31) proven and tested.
-- **GGUF Q6_K head** (`tools/gguf_q6k.py`, `tools/gguf_screen.py`, roadmap step 6): the
-  official `LFM3-1.7B-Q4_K_M.gguf` (`cd0c74c575b5c416f3011b5b4c298077f26ca8c2`) has
-  `token_embd.weight` = Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block
+- **GGUF Q6_K head** (`tools/gguf_q6k.py`, `tools/gguf_screen.py`, `tools/gguf_red_test.py`,
+  roadmap step 6): the official `LFM3-1.7B-Q4_K_M.gguf` (`cd0c74c575b5c416f3011b5b4c298077f26ca8c2`)
+  has `token_embd.weight` = Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block
   (215.0 MB), no `output.weight` (tied). The head is dequantized with llama.cpp's own
-  `dequantize_row_q6_K` (pinned checkout `e922afc6eaafefa3aafe1ef5a806643171b46841`); the
-  reference scores are computed with the pinned kernel's `quantize_row_q8_K_ref` +
-  `ggml_vec_dot_q6_K_q8_K_generic`. On the 384 saved vectors the contract v2 INT6 screen
-  has **0 bound violations against the llama.cpp kernel score, 0 decision mismatches**
-  (8 seed errors rescued, mean 4.35 rows rescored, 0 fallbacks, worst bound use 13.5%;
-  `cache/gguf/screen.json`). Stock llama.cpp greedy decoding of the same 16 prompts
-  (`tools/llama_greedy.cpp`, `tools/gguf_reference.py`, pinned checkout `e922afc6`) gives
-  the Q4_K_M token IDs in `cache/gguf/greedy.json`: prompt tokenization is identical to the
-  HF tokenizer on all 16 prompts, and the Q4_K_M body's greedy tokens differ from the
-  BF16-body tokens at 261/384 positions (a different body, so a different trajectory —
+  `dequantize_row_q6_K` (pinned checkout `e922afc6eaafefa3aafe1ef5a806643171b46841`).
+  Reference scores are a **NumPy emulation** of the pinned kernel's `quantize_row_q8_K_ref`
+  + `ggml_vec_dot_q6_K_q8_K_generic`; a native cross-check against `libggml-cpu.so` on 8
+  vectors agrees on the argmax (8/8) and differs by at most 1.9e-6 per score. The
+  certificate is computed on the **Q8_K-reconstructed input** x̂ = d·[b]·qs — the vector the
+  kernel actually multiplies by the dequantized weights. A radius built from the original
+  x's norms does not cover the kernel score: a crafted valid x (one 1.0 per 256-block, tiny
+  values elsewhere) leaves the dense ID outside its own certified interval and makes the
+  screen return the wrong ID without a fallback — `tools/gguf_red_test.py` (preserved red
+  test) shows 10 x-based violations and 7/8 crafted columns picking wrong, while the x̂-based
+  certificate has 0 violations and 8/8 pick the dense ID. On the 384 saved vectors the x̂-based
+  contract v2 screen has **0 bound violations, 0 decision mismatches** (7 seed errors rescued,
+  mean 4.33 rows in the simulated shortlist, 0 fallbacks, worst bound use 13.5%, max
+  ‖x − x̂‖ = 2.29; `cache/gguf/screen.json`) — the scores are precomputed, so "rows rescored"
+  is a simulated shortlist, not actual work. Stock llama.cpp greedy decoding of the same 16
+  prompts (`tools/llama_greedy.cpp`, `tools/gguf_reference.py`, pinned checkout `e922afc6`)
+  gives the Q4_K_M token IDs in `cache/gguf/greedy.json`: prompt tokenization is identical
+  to the HF tokenizer on all 16 prompts; the Q4_K_M body's greedy tokens differ from the
+  HF FP32-body/BF16-head tokens at 261/384 positions (different body, different trajectory —
   not a screening error). The row bound proved in `proof/math` is for the contract FP32
-  reference scorer; the Q6_K/Q8_K kernel bounds (activation quantization Q8_K, Q6_K
-  dequantization, block scales, 8-lane fp32 accumulation) are measured here, not proved.
+  reference scorer; the Q6_K/Q8_K kernel bounds (Q8_K activation quantization, Q6_K
+  dequantization, block scales, native accumulation) are measured here, not proved, and
+  screening is not integrated into llama.cpp.
 
 ## What is not claimed
 
@@ -155,6 +166,12 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   quantization/norm/radius code to that model is the remaining step.
 - 896 positions, one machine, three small models, batch 1, CPU only. No GPU,
   batch, or training claims.
+- The LFM3-1.7B baseline runs an **FP32 body** with the tied BF16 head, not the packed INT4
+  body; its 384-position replay is a measurement, not a proof. The GGUF screen is a NumPy
+  emulation of llama.cpp's Q6_K×Q8_K functions on those saved vectors — not integrated into
+  llama.cpp, and the kernel bounds (Q8_K quantization, Q6_K dequantization, block scales,
+  native accumulation) are measured, not proved. No end-to-end throughput, energy or peak
+  RAM claims on the GGUF path.
 
 ## Reproduction
 

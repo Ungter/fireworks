@@ -4,6 +4,10 @@ Times the C++ oracle's choose(screen=0) (dense BF16 head) and choose(screen=1)
 (INT6 proxy screen) over the saved hidden vectors on the same process, after a
 warmup, alternating the order to cancel drift.
 
+Scope: head step only, single-threaded (the 24 threads belong to the extraction
+run), head data unpacked (BF16 head 524 MB, INT6 codes as int8 262 MB — not the
+packed 196.6 MB INT6 form), no body, no KV cache, no tokenizer.
+
 Usage: python tools/lfm3_bench.py --lib build/certhead.so --dir cache/lfm3
 """
 import argparse
@@ -48,10 +52,12 @@ def main():
     for x in xs[:2]:
         lib.choose(ptr, x.ctypes.data, 0, None)
         lib.choose(ptr, x.ctypes.data, 1, None)
-    # rows rescored per position (audited pass, not timed)
+    # rows rescored per position (audited pass, not timed); audit returns -1 on violation
     rows = 0
     for x in xs:
-        lib.choose(ptr, x.ctypes.data, 1, audit)
+        z = lib.choose(ptr, x.ctypes.data, 1, audit)
+        if z < 0:
+            raise SystemExit('audited choose failed (bound violation or invalid input)')
         rows += int(audit[1])
     dense_ms, screen_ms = [], []
     for r in range(args.rounds):

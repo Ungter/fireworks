@@ -4,7 +4,7 @@
 
 **Pitch:** Speed up greedy decoding for **LiquidAI/LFM3-1.7B** on x86-64 Linux edge CPUs without changing the winning token. Prove the screening rule against a BF16 head, then integrate it with llama.cpp and certify decisions against the head already stored in a GGUF file.
 
-**Status:** LFM3 is the target, not a benchmark result. The current INT8 prototype matched the dense scorer at 896 desktop positions on three smaller models. [The current proofs](rattle-proof-status.md) stop at width 1,024. Width 2,048, packed INT6 screening, native GGUF support and the running-kernel proof are open. We have not measured edge throughput or energy savings.
+**Status:** LFM3-1.7B is the target. Contract v2 (width 2,048, INT6, D ≤ 69) and the arithmetic and selection proofs cover it; the LFM3-1.7B baseline (FP32 body, tied BF16 head) replayed 384 positions with 0 decision errors and 0 bound violations, and the official Q4_K_M GGUF's Q6_K head was screened against a NumPy emulation of llama.cpp's Q6_K×Q8_K kernel (0 violations on the same vectors, measured). Native screening inside llama.cpp, the Q6_K/Q8_K kernel bounds, the running-kernel proof, and edge throughput or energy measurements are open. The INT8 prototype matched the dense scorer at 896 desktop positions on three smaller models.
 
 ## Why LFM3 on the edge?
 

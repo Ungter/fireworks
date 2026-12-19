@@ -2,13 +2,19 @@
 
 For each saved hidden vector (tools/lfm3_extract.py):
 
-  1. reference: the pinned llama.cpp CPU kernel's Q6_K x Q8_K dot over the tied
-     head (quantize_row_q8_K_ref + ggml_vec_dot_q6_K_q8_K_generic from the pinned
-     checkout), argmax = llama.cpp's greedy token for that hidden vector;
+  1. reference: a NumPy emulation of the pinned llama.cpp CPU kernel's Q6_K x Q8_K
+     dot over the tied head (quantize_row_q8_K_ref + ggml_vec_dot_q6_K_q8_K_generic
+     from the pinned checkout); argmax = the kernel's greedy token for that vector.
+     A native cross-check (--native N) calls the libggml-cpu functions directly and
+     reports the agreement with the emulation.
   2. certificate: the contract v2 INT6 proxy and certified radius on the Q6_K
-     dequantized head (float64, same formulas as src/certhead/head.ts);
-  3. audit: is the llama.cpp kernel score inside [center - radius, upper] for
-     every row, and does the screened decision equal the llama.cpp argmax?
+     dequantized head, computed on the **Q8_K-reconstructed input** xhat = d*[b]*qs
+     (the vector the kernel actually multiplies by the dequantized weights). The
+     kernel score is a dot over xhat, so the contract certificate must be about
+     xhat, not about x: a radius built from x's norms does not cover the kernel
+     score (see tools/gguf_red_test.py for a crafted counterexample).
+  3. audit: is the kernel score inside [center - radius, upper] for every row, and
+     does the screened decision equal the kernel argmax?
 
 This is a measurement over the pinned kernel's numerics; the row bound proved in
 proof/math is for the contract's FP32 reference scorer, not for Q8_K/Q6_K yet.
@@ -16,6 +22,7 @@ proof/math is for the contract's FP32 reference scorer, not for Q8_K/Q6_K yet.
 Usage: python tools/gguf_screen.py --gguf PATH [--vectors cache/lfm3] [--limit N]
 """
 import argparse
+import ctypes as ct
 import json
 from pathlib import Path
 
@@ -23,11 +30,11 @@ import numpy as np
 
 QK_K = 256
 BLOCK_Q6_K = 210
+BLOCK_Q8_K = 292  # float d; int8 qs[256]; int16 bsums[16]
 SLACK = 1.0000000001
 TINY = 1e-19
 X_LIMIT = 16383
 W_LIMIT = 31
-GAMMA = None  # set per width: gammaFor(d) = (d/32 + 5) * 2^-24 / (1 - (d/32+5) * 2^-24)
 
 
 def gamma_for(d):
@@ -133,12 +140,40 @@ def contract_quant_x(x):
     return scale, qx, ox, ax, ex
 
 
+def q8k_reconstruct(q8, da, d):
+    """The vector the Q6_K x Q8_K kernel multiplies by the dequantized weights."""
+    nb = d // QK_K
+    return (da[:, None].astype(np.float32) * q8.reshape(nb, QK_K).astype(np.float32)).reshape(d)
+
+
+def native_scores(lib, raw_blocks, x, v, d):
+    """Call the pinned libggml-cpu Q6_K x Q8_K functions for every row (native check)."""
+    fn_q = lib.quantize_row_q8_K_ref
+    fn_d = lib.ggml_vec_dot_q6_K_q8_K_generic
+    fn_q.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_int64]
+    fn_q.restype = None
+    fn_d.argtypes = [ct.c_int, ct.c_void_p, ct.c_size_t, ct.c_void_p, ct.c_size_t,
+                     ct.c_void_p, ct.c_size_t, ct.c_int]
+    fn_d.restype = None
+    nb = d // QK_K
+    yy = np.zeros(nb * BLOCK_Q8_K, dtype=np.uint8)
+    xc = np.ascontiguousarray(x, dtype=np.float32)
+    fn_q(xc.ctypes.data, yy.ctypes.data, d)
+    row_bytes = nb * BLOCK_Q6_K
+    z = np.empty(v, dtype=np.float32)
+    for k in range(v):
+        fn_d(d, z.ctypes.data + 4 * k, 0, raw_blocks.ctypes.data + k * row_bytes, 0, yy.ctypes.data, 0, 1)
+    return z
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gguf', default='cache/gguf/LFM3-1.7B-Q4_K_M.gguf')
     ap.add_argument('--vectors', default='cache/lfm3')
     ap.add_argument('--head', default='cache/gguf/head.f32')
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--native', type=int, default=8, help='vectors to cross-check against libggml-cpu')
+    ap.add_argument('--native-lib', default='~/llama.cpp/build/bin/libggml-cpu.so')
     ap.add_argument('--out', default='cache/gguf/screen.json')
     args = ap.parse_args()
     d = Path(args.vectors)
@@ -158,12 +193,16 @@ def main():
     rescored = 0
     fallbacks = 0
     worst = 0.0
+    xhat_gap = 0.0
     for i in range(n):
         x = np.ascontiguousarray(vectors[i])
         q8, da = quantize_q8_k(x)
+        xhat = q8k_reconstruct(q8, da, width)
+        xhat_gap = max(xhat_gap, float(np.sqrt(((x.astype(np.float64) - xhat.astype(np.float64)) ** 2).sum())))
         zref = ggml_q6k_q8k_scores(q6, sc, dw, q8, da, v, width)
         ref_token = int(np.argmax(zref))
-        sx, qx, ox, ax, ex = contract_quant_x(x)
+        # the certificate is about xhat — the vector the kernel actually scores
+        sx, qx, ox, ax, ex = contract_quant_x(xhat)
         D = q64 @ qx.astype(np.float64)
         center = D * (np.float64(sx) * scale_w)
         radius = ((gamma * ow + ew) * ox + aw * ex + np.abs(center) * 1e-12) * SLACK + TINY
@@ -174,23 +213,46 @@ def main():
         worst = max(worst, float(ratio.max()))
         seed = int(np.argmax(center))
         seed_score = float(zref[seed])
-        keep = np.nonzero(upper >= seed_score)[0]
+        keep = np.nonzero((upper >= seed_score) & (np.arange(v) != seed))[0]
+        keep = np.append(keep, seed)  # the seed is rescored explicitly
         if len(keep) > v // 8:
             fallbacks += 1
-            pick = int(np.argmax(zref))
+            rescored += v
+            pick = ref_token
         else:
             rescored += len(keep)
             pick = int(keep[np.argmax(zref[keep])])
-        if seed != ref_token:
+        if seed != ref_token and pick == ref_token:
             rescued += 1
         if pick != ref_token:
             mismatches += 1
+    native = {'checked': 0, 'argmaxAgree': 0, 'maxAbsDiff': None}
+    if args.native > 0:
+        libpath = Path(args.native_lib).expanduser()
+        if libpath.exists():
+            lib = ct.CDLL(str(libpath))
+            lib.ggml_cpu_init()
+            blocks = np.frombuffer(raw, dtype=np.uint8)
+            m = min(args.native, n)
+            diffs = []
+            for i in range(m):
+                x = np.ascontiguousarray(vectors[i])
+                q8, da = quantize_q8_k(x)
+                zn = native_scores(lib, blocks, x, v, width)
+                ze = ggml_q6k_q8k_scores(q6, sc, dw, q8, da, v, width)
+                native['checked'] += 1
+                if int(np.argmax(zn)) == int(np.argmax(ze)):
+                    native['argmaxAgree'] += 1
+                diffs.append(float(np.max(np.abs(zn.astype(np.float64) - ze.astype(np.float64)))))
+            native['maxAbsDiff'] = max(diffs)
     out = {
         'positions': n, 'v': v, 'd': width, 'bits': 6,
-        'reference': 'llama.cpp ggml_vec_dot_q6_K_q8_K (pinned e922afc)',
+        'reference': 'NumPy emulation of llama.cpp e922afc quantize_row_q8_K_ref + ggml_vec_dot_q6_K_q8_K_generic',
+        'certificateInput': 'Q8_K-reconstructed xhat = d*[b]*qs (the vector the kernel scores)',
         'violations': violations, 'mismatches': mismatches,
         'seedErrorsRescued': rescued, 'meanRowsRescored': rescored / n,
         'fallbacks': fallbacks, 'worstBoundUse': worst,
+        'maxXhatNormGap': xhat_gap, 'nativeCrossCheck': native,
     }
     print(json.dumps(out, indent=1))
     Path(args.out).write_text(json.dumps(out, indent=1), encoding='utf-8')

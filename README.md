@@ -2,8 +2,11 @@
 
 **CertHead** aims to speed up greedy decoding without changing the winning token.
 Our [edge target](docs/proposal-04-certhead.md) is **LiquidAI/LFM3-1.7B** with a packed
-INT4 body, a tied BF16 output head and a packed INT6 proxy. The current prototype
-uses INT8 on smaller models; it does not yet run LFM3.
+INT4 body, a tied BF16 output head and a packed INT6 proxy. Contract v2 (width 2,048, INT6,
+D ≤ 69), the C++/TS oracle and the proofs cover that width; the LFM3-1.7B baseline is
+measured on saved vectors (FP32 body, tied BF16 head) and the official Q4_K_M GGUF's Q6_K
+head is screened against an emulation of llama.cpp's kernel. The web demo still runs the
+INT8 prototype on smaller models.
 
 | | |
 |---|---|
@@ -62,7 +65,7 @@ npm run build
 |---|---|
 | [LFM3-1.7B edge target](docs/rattle-proof-status.md) | contract v2 + proofs at width 2,048 / INT6 / depth D ≤ 69 done (`docs/contract.md` §9); baseline fixtures and replay see `docs/certified-greedy-report.md` |
 | LFM3-1.7B baseline (FP32 body, tied BF16 head, 16 prompts × 24 steps) | measured — 384 positions: 0 decision errors, 0 bound violations, 4 seed errors rescued, mean 4.31 rows rescored; head step 30.0 ms dense vs 16.2 ms INT6 screen (1.86×) |
-| [Roadmap step 6: llama.cpp / GGUF](docs/proposal-04-certhead.md#roadmap-and-benchmarks) | measured (not yet integrated into llama.cpp) — official Q4_K_M GGUF parsed unchanged: `token_embd.weight` Q6_K 128000×2048 (8 blocks/row, 210 B/block, 215.0 MB), tied; INT6 screen vs the pinned ggml Q6_K×Q8_K kernel: 0 violations, 0 mismatches on 384 vectors; stock llama.cpp greedy IDs recorded (tokenization matches HF 16/16) |
+| [Roadmap step 6: llama.cpp / GGUF](docs/proposal-04-certhead.md#roadmap-and-benchmarks) | measured (not yet integrated into llama.cpp) — official Q4_K_M GGUF parsed unchanged: `token_embd.weight` Q6_K 128000×2048 (8 blocks/row, 210 B/block, 215.0 MB), tied; INT6 screen vs a NumPy emulation of the pinned ggml Q6_K×Q8_K kernel (native cross-check 8/8 argmax): 0 violations, 0 mismatches on 384 vectors with the certificate on the Q8_K-reconstructed input (`tools/gguf_red_test.py` keeps the x-based false negative as a red test); stock llama.cpp greedy IDs recorded (tokenization matches HF 16/16) |
 | C++ INT8 prototype, 3 models, 896 positions | done — 0 decision errors (`experiments/certhead-results.json`) |
 | TS port of head + GPT-NeoX body + tokenizer | done — matches C++ harness stats and torch tokens on all 384 pythia positions |
 | Web demo | done — runs fully client-side |
