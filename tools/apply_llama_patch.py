@@ -25,35 +25,51 @@ LFM3_HOOK_NEW = (
     '        get_weight_scale(model.output) == nullptr &&\n'
     '        get_input_scale(model.output) == nullptr &&\n'
     '        (hdmd == nullptr || hdmd->rot.find(model.output) == hdmd->rot.end())) {\n'
-    '        certhead_out = certhead_screen_build(ctx0, cur, model.output);\n'
+    '        certhead_out = certhead_screen_build(ctx0, cur, model.output, &model.certhead_state);\n'
     '    }\n'
     '    cur = certhead_out != nullptr ? certhead_out : build_lora_mm(model.output, cur);\n'
     '    cb(cur, "result_output", -1);\n'
 )
-SAMPLER_INCLUDE_OLD = '#include "llama-grammar.h"\n'
-SAMPLER_INCLUDE_NEW = '#include "llama-grammar.h"\n#include "certhead-screen.h"\n'
-SAMPLER_ANCHOR = '    const llama_model * model = llama_get_model(ctx);\n'
+MODEL_INCLUDE_OLD = '#include <map>\n'
+MODEL_INCLUDE_NEW = '#include <map>\n#include <memory>\n'
+MODEL_ANCHOR = '    // see llama_model_set_attn_rot\n    bool attn_rot = true;\n'
+MODEL_SLOT = (
+    '    // see llama_model_set_attn_rot\n'
+    '    bool attn_rot = true;\n'
+    '\n'
+    '    // CertHead screening state (tools/llama_patch): created once, freed with the model\n'
+    '    mutable std::shared_ptr<void> certhead_state;\n'
+)
+SAMPLER_ANCHOR = '    const int n_vocab = llama_vocab_n_tokens(vocab);\n'
 SAMPLER_GUARD = (
-    '    if (certhead_screen_enabled()) {\n'
-    '        // CERTHEAD_SCREEN=1 writes a winner-only logits row (certified score at the\n'
-    '        // chosen token, -inf elsewhere): only greedy-equivalent chains are valid.\n'
-    '        auto certhead_sampler_ok = [](const llama_sampler * s) {\n'
-    '            const char * n = llama_sampler_name(s);\n'
-    '            if (n == nullptr) return false;\n'
-    '            return std::strcmp(n, "greedy") == 0 || std::strcmp(n, "dist") == 0 ||\n'
-    '                   std::strcmp(n, "temp") == 0 || std::strcmp(n, "top_k") == 0 ||\n'
-    '                   std::strcmp(n, "top_p") == 0 || std::strcmp(n, "min_p") == 0 ||\n'
-    '                   std::strcmp(n, "top_n_sigma") == 0;\n'
-    '        };\n'
-    '        if (smpl->iface == &llama_sampler_chain_i) {\n'
-    '            auto * chain = (llama_sampler_chain *) smpl->ctx;\n'
-    '            for (const auto & node : chain->samplers) {\n'
-    '                if (!certhead_sampler_ok(node.ptr)) {\n'
-    '                    throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler \'") + llama_sampler_name(node.ptr) + "\'");\n'
+    '    const int n_vocab = llama_vocab_n_tokens(vocab);\n'
+    '\n'
+    '    {\n'
+    '        // CertHead screening writes a winner-only logits row (one finite entry, -inf\n'
+    '        // elsewhere). That row is only valid for a pure greedy sampler: reject any\n'
+    '        // other sampler chain when the row is winner-only (data-driven, no env flag).\n'
+    '        const float * certhead_row = llama_get_logits_ith(ctx, idx);\n'
+    '        if (certhead_row != nullptr) {\n'
+    '            int certhead_finite = 0;\n'
+    '            for (int i = 0; i < n_vocab && certhead_finite < 2; i++) {\n'
+    '                if (certhead_row[i] > -1e30f) certhead_finite++;\n'
+    '            }\n'
+    '            if (certhead_finite == 1) {\n'
+    '                bool certhead_greedy_ok = true;\n'
+    '                if (smpl->iface == &llama_sampler_chain_i) {\n'
+    '                    auto * chain = (llama_sampler_chain *) smpl->ctx;\n'
+    '                    for (const auto & node : chain->samplers) {\n'
+    '                        const char * n = llama_sampler_name(node.ptr);\n'
+    '                        if (n == nullptr || std::strcmp(n, "greedy") != 0) certhead_greedy_ok = false;\n'
+    '                    }\n'
+    '                } else {\n'
+    '                    const char * n = llama_sampler_name(smpl);\n'
+    '                    certhead_greedy_ok = n != nullptr && std::strcmp(n, "greedy") == 0;\n'
+    '                }\n'
+    '                if (!certhead_greedy_ok) {\n'
+    '                    throw std::runtime_error("CertHead screened logits are winner-only: only a pure greedy sampler is supported");\n'
     '                }\n'
     '            }\n'
-    '        } else if (!certhead_sampler_ok(smpl)) {\n'
-    '            throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler \'") + llama_sampler_name(smpl) + "\'");\n'
     '        }\n'
     '    }\n'
 )
@@ -95,11 +111,20 @@ def main():
 
     p = llama / 'src' / 'llama-sampler.cpp'
     s = p.read_text(encoding='utf-8')
-    if 'certhead-screen.h' not in s:
-        if SAMPLER_INCLUDE_OLD not in s or SAMPLER_ANCHOR not in s:
-            raise SystemExit('llama-sampler.cpp anchors not found')
-        s = s.replace(SAMPLER_INCLUDE_OLD, SAMPLER_INCLUDE_NEW, 1)
-        s = s.replace(SAMPLER_ANCHOR, SAMPLER_GUARD + SAMPLER_ANCHOR, 1)
+    if 'CertHead screened logits are winner-only' not in s:
+        if SAMPLER_ANCHOR not in s:
+            raise SystemExit('llama-sampler.cpp anchor not found')
+        s = s.replace(SAMPLER_ANCHOR, SAMPLER_GUARD, 1)
+        p.write_text(s, encoding='utf-8')
+
+    p = llama / 'src' / 'llama-model.h'
+    s = p.read_text(encoding='utf-8')
+    if 'certhead_state' not in s:
+        if MODEL_ANCHOR not in s:
+            raise SystemExit('llama-model.h anchor not found')
+        s = s.replace(MODEL_ANCHOR, MODEL_SLOT, 1)
+        if MODEL_INCLUDE_OLD in s and MODEL_INCLUDE_NEW not in s:
+            s = s.replace(MODEL_INCLUDE_OLD, MODEL_INCLUDE_NEW, 1)
         p.write_text(s, encoding='utf-8')
 
     p = llama / 'src' / 'CMakeLists.txt'

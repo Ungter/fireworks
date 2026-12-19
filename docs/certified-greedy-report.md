@@ -169,8 +169,11 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
   16 prompts × 24 steps: **384/384 tokens identical**, every prompt's step-0 logits row has
   one finite entry whose score equals the dense run's logit. With `CERTHEAD_AUDIT=1` the
   patched build checks the interval against the kernel score of every row per decoded token
-  (`tools/gguf_audit_llama.py`, 4 prompts × 24 steps = 96 decoded positions): **0 violations**,
-  worst bound use 12.0%, mean 3.34 survivors, 0 fallbacks, 1 seed change. Paired trials
+  and compares the pick with the dense argmax (`tools/gguf_audit_llama.py`, 4 prompts × 24
+  steps = 96 decoded positions): **0 violations, 0 pick mismatches**, worst bound use 12.0%,
+  mean 3.34 survivors, 0 fallbacks, 1 seed change. `tools/llama_patch/test_screen_op.cpp`
+  keeps the op regression cases (dense fallback with a nonzero seed, survivor-path tie,
+  per-model state slots). Paired trials
   (`tools/gguf_paired_llama.py`, 4 prompts × 24 steps = 96 positions per run, 3 alternating
   rounds): tokens identical in 3/3 rounds; per-round tokens/s gains **+12.6%, −6.8%, +4.6%
   (median +4.6%, ratio of medians +1.7%)** — noisy on a shared host, not a robust ≥5% claim;

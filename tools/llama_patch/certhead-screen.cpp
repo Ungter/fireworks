@@ -11,7 +11,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -37,7 +36,7 @@ struct certhead_q8_K {
     int16_t bsums[QK_K / 16];
 };
 
-// Immutable after construction; one instance per (head tensor, data pointer, shape).
+// Immutable after construction; owned by the model (shared_ptr slot on llama_model).
 struct certhead_state {
     const uint8_t * blocks = nullptr;
     int64_t v = 0;
@@ -51,41 +50,9 @@ struct certhead_state {
     std::vector<double> ew;   // ||w - what|| * SLACK
 };
 
-struct certhead_key {
-    const ggml_tensor * head;
-    const void * data;
-    int64_t v;
-    int64_t d;
-    uint64_t sample;
-    bool operator<(const certhead_key & o) const {
-        if (head != o.head) return head < o.head;
-        if (data != o.data) return data < o.data;
-        if (v != o.v) return v < o.v;
-        if (d != o.d) return d < o.d;
-        return sample < o.sample;
-    }
-};
-
-// FNV-1a over 64 sampled 32-byte chunks of the head data: distinguishes a new
-// model whose mmap lands on a freed address from the model that used it before.
-uint64_t sample_hash(const ggml_tensor * head) {
-    const uint8_t * p = (const uint8_t *) head->data;
-    const size_t nbytes = ggml_nbytes(head);
-    uint64_t h = 146959810393466560ULL;
-    if (p == nullptr || nbytes < 32) return h;
-    const size_t chunks = 64;
-    for (size_t i = 0; i < chunks; i++) {
-        const size_t off = (nbytes - 32) * i / (chunks - 1);
-        for (size_t k = 0; k < 32; k++) {
-            h ^= (uint64_t) p[off + k];
-            h *= 1099511628211ULL;
-        }
-    }
-    return h;
-}
-
-std::unique_ptr<certhead_state> make_state(const ggml_tensor * head) {
-    auto st = std::make_unique<certhead_state>();
+// Returns nullptr when the head has non-finite values (unsupported numerics).
+std::shared_ptr<certhead_state> make_state(const ggml_tensor * head) {
+    auto st = std::make_shared<certhead_state>();
     st->v = head->ne[1];
     st->d = head->ne[0];
     st->nb = st->d / QK_K;
@@ -107,6 +74,9 @@ std::unique_ptr<certhead_state> make_state(const ggml_tensor * head) {
             uint16_t dbits = 0;
             std::memcpy(&dbits, blk + 208, sizeof(dbits));
             const float dscale = ggml_fp16_to_fp32(dbits);
+            if (!std::isfinite(dscale)) {
+                return nullptr;
+            }
             float * wb = w.data() + b * QK_K;
             for (int n = 0; n < 2; n++) {
                 for (int l = 0; l < 32; l++) {
@@ -128,15 +98,24 @@ std::unique_ptr<certhead_state> make_state(const ggml_tensor * head) {
         }
         double peak = 0.0;
         for (int64_t j = 0; j < d; j++) {
-            const double a = std::fabs((double) w[j]);
+            if (!std::isfinite(w[(size_t) j])) {
+                return nullptr;
+            }
+            const double a = std::fabs((double) w[(size_t) j]);
             if (a > peak) peak = a;
         }
         const float s = peak > 0.0 ? (float) (peak / (double) W_LIMIT) : 1.0f;
+        if (!std::isfinite(s) || s <= 0.0f) {
+            return nullptr;
+        }
         double so = 0.0, sa = 0.0, se = 0.0;
         int8_t * qrow = st->qw.data() + (size_t) r * d;
         for (int64_t j = 0; j < d; j++) {
-            const double x = (double) w[j];
+            const double x = (double) w[(size_t) j];
             double q = std::nearbyint(x / (double) s);
+            if (!std::isfinite(q)) {
+                return nullptr;
+            }
             if (q > (double) W_LIMIT) q = (double) W_LIMIT;
             if (q < -(double) W_LIMIT) q = -(double) W_LIMIT;
             qrow[j] = (int8_t) q;
@@ -145,6 +124,9 @@ std::unique_ptr<certhead_state> make_state(const ggml_tensor * head) {
             so += x * x;
             sa += xh * xh;
             se += df * df;
+        }
+        if (!std::isfinite(so) || !std::isfinite(sa) || !std::isfinite(se)) {
+            return nullptr;
         }
         st->sw[r] = s;
         st->ow[r] = std::sqrt(so) * SLACK;
@@ -156,19 +138,27 @@ std::unique_ptr<certhead_state> make_state(const ggml_tensor * head) {
     return st;
 }
 
-// One immutable state per (head tensor, data pointer, shape); created once under a
-// mutex and kept alive for the process lifetime so every live graph points at the
-// state that belongs to its own head (no shared mutable static, no address reuse).
-const certhead_state * state_for(const ggml_tensor * head) {
-    static std::mutex mtx;
-    static std::map<certhead_key, std::unique_ptr<certhead_state>> states;
-    const certhead_key key{ head, head->data, head->ne[1], head->ne[0], sample_hash(head) };
-    std::lock_guard<std::mutex> lock(mtx);
-    auto it = states.find(key);
-    if (it == states.end()) {
-        it = states.emplace(key, make_state(head)).first;
+// The state lives in the owning model's slot (created once under a mutex, freed
+// when the model is destroyed): no process-wide cache keyed by addresses.
+const certhead_state * state_from_slot(void * model_slot, const ggml_tensor * head) {
+    if (model_slot == nullptr) {
+        return nullptr;
     }
-    return it->second.get();
+    auto * slot = (std::shared_ptr<void> *) model_slot;
+    static std::mutex mtx;
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!*slot) {
+        std::shared_ptr<certhead_state> st = make_state(head);
+        if (!st) {
+            return nullptr;
+        }
+        *slot = std::move(st);
+    }
+    const certhead_state * st = (const certhead_state *) slot->get();
+    if (st->blocks != (const uint8_t *) head->data || st->v != head->ne[1] || st->d != head->ne[0]) {
+        return nullptr;  // the slot belongs to a different head
+    }
+    return st;
 }
 
 void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userdata) {
@@ -197,115 +187,102 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
             ggml_vec_dot_q6_K_q8_K((int) d, &s, 0, st.blocks + (size_t) i * nb * BLOCK_Q6_K, 0, q8buf.data(), 0, 1);
             return s;
         };
-        bool finite = true;
         for (int64_t j = 0; j < d; j++) {
             if (!std::isfinite(x[j])) {
-                finite = false;
-                break;
+                GGML_ABORT("certhead: non-finite hidden state (unsupported input)");
             }
         }
         // 1. Q8_K quantization (llama.cpp's kernel) and the reconstructed input xhat
-        if (finite) {
-            quantize_row_q8_K(x, q8buf.data(), d);
-            const certhead_q8_K * q8b = (const certhead_q8_K *) q8buf.data();
-            for (int64_t b = 0; b < nb && finite; b++) {
-                const float db = q8b[b].d;
-                if (!std::isfinite(db)) finite = false;
-                for (int j = 0; j < QK_K && finite; j++) {
-                    const float xv = db * (float) q8b[b].qs[j];
-                    if (!std::isfinite(xv)) finite = false;
-                    xhat[(size_t) (b * QK_K + j)] = xv;
+        quantize_row_q8_K(x, q8buf.data(), d);
+        const certhead_q8_K * q8b = (const certhead_q8_K *) q8buf.data();
+        for (int64_t b = 0; b < nb; b++) {
+            const float db = q8b[b].d;
+            if (!std::isfinite(db)) {
+                GGML_ABORT("certhead: non-finite Q8_K scale (unsupported input)");
+            }
+            for (int j = 0; j < QK_K; j++) {
+                const float xv = db * (float) q8b[b].qs[j];
+                if (!std::isfinite(xv)) {
+                    GGML_ABORT("certhead: non-finite reconstructed input (unsupported input)");
                 }
+                xhat[(size_t) (b * QK_K + j)] = xv;
             }
         }
+        // 2. INT16 quantization of xhat with its norms (contract v2, limit 16383)
+        float peak = 0.0f;
+        for (int64_t j = 0; j < d; j++) {
+            const float ax = std::fabs(xhat[(size_t) j]);
+            if (ax > peak) peak = ax;
+        }
+        const float sx = peak > 0.0f ? peak / (float) X_LIMIT : 1.0f;
+        if (!std::isfinite(sx) || sx <= 0.0f) {
+            GGML_ABORT("certhead: invalid activation scale (unsupported input)");
+        }
+        double ox = 0.0, ax = 0.0, ex = 0.0;
+        for (int64_t j = 0; j < d; j++) {
+            const double xv = (double) xhat[(size_t) j];
+            const double rq = std::nearbyint(xv / (double) sx);
+            if (!std::isfinite(rq)) {
+                GGML_ABORT("certhead: non-finite activation code (unsupported input)");
+            }
+            double q = rq;
+            if (q > (double) X_LIMIT) q = (double) X_LIMIT;
+            if (q < -(double) X_LIMIT) q = -(double) X_LIMIT;
+            qx[(size_t) j] = (int16_t) q;
+            const double xh = (double) sx * q;
+            const double df = xv - xh;
+            ox += xv * xv;
+            ax += xh * xh;
+            ex += df * df;
+        }
+        if (!std::isfinite(ox) || !std::isfinite(ax) || !std::isfinite(ex)) {
+            GGML_ABORT("certhead: non-finite activation norms (unsupported input)");
+        }
+        ox = std::sqrt(ox) * SLACK;
+        ax = std::sqrt(ax) * SLACK;
+        ex = std::sqrt(ex) * SLACK;
+        // 3. proxy centre + certified radius for every row; seed = argmax centre (lowest ID)
         int64_t seed = 0;
-        float seed_score = 0.0f;
+        double hi = -std::numeric_limits<double>::infinity();
+        for (int64_t i = 0; i < v; i++) {
+            const int8_t * qrow = st.qw.data() + (size_t) i * d;
+            int64_t D = 0;
+            for (int64_t j = 0; j < d; j++) D += (int64_t) qrow[j] * (int64_t) qx[(size_t) j];
+            const double c = (double) D * ((double) sx * (double) st.sw[i]);
+            const double r = ((st.gamma * st.ow[i] + st.ew[i]) * ox + st.aw[i] * ex + std::fabs(c) * 1e-12) * SLACK + TINY;
+            center[(size_t) i] = c;
+            radius[(size_t) i] = r;
+            upper[(size_t) i] = c + r;
+            if (c > hi) {
+                hi = c;
+                seed = i;
+            }
+        }
+        // 4. rescore the seed with llama.cpp's own Q6_K x Q8_K kernel
+        const float seed_score = dot(seed);
+        if (!std::isfinite(seed_score)) {
+            GGML_ABORT("certhead: non-finite kernel score (unsupported input)");
+        }
+        // 5. survivors: seed plus every i != seed with upper_i >= seed_score, ascending ID
         std::vector<int32_t> keep;
-        if (finite) {
-            // 2. INT16 quantization of xhat with its norms (contract v2, limit 16383)
-            float peak = 0.0f;
-            for (int64_t j = 0; j < d; j++) {
-                const float ax = std::fabs(xhat[(size_t) j]);
-                if (ax > peak) peak = ax;
-            }
-            const float sx = peak > 0.0f ? peak / (float) X_LIMIT : 1.0f;
-            if (!std::isfinite(sx) || sx <= 0.0f) finite = false;
-            double ox = 0.0, ax = 0.0, ex = 0.0;
-            for (int64_t j = 0; j < d && finite; j++) {
-                const double xv = (double) xhat[(size_t) j];
-                const double rq = std::nearbyint(xv / (double) sx);
-                if (!std::isfinite(rq)) {
-                    finite = false;
-                    break;
-                }
-                double q = rq;
-                if (q > (double) X_LIMIT) q = (double) X_LIMIT;
-                if (q < -(double) X_LIMIT) q = -(double) X_LIMIT;
-                qx[(size_t) j] = (int16_t) q;
-                const double xh = (double) sx * q;
-                const double df = xv - xh;
-                ox += xv * xv;
-                ax += xh * xh;
-                ex += df * df;
-            }
-            if (finite && (!std::isfinite(ox) || !std::isfinite(ax) || !std::isfinite(ex))) finite = false;
-            if (finite) {
-                ox = std::sqrt(ox) * SLACK;
-                ax = std::sqrt(ax) * SLACK;
-                ex = std::sqrt(ex) * SLACK;
-                // 3. proxy centre + certified radius for every row; seed = argmax centre (lowest ID)
-                double hi = -std::numeric_limits<double>::infinity();
-                for (int64_t i = 0; i < v; i++) {
-                    const int8_t * qrow = st.qw.data() + (size_t) i * d;
-                    int64_t D = 0;
-                    for (int64_t j = 0; j < d; j++) D += (int64_t) qrow[j] * (int64_t) qx[(size_t) j];
-                    const double c = (double) D * ((double) sx * (double) st.sw[i]);
-                    const double r = ((st.gamma * st.ow[i] + st.ew[i]) * ox + st.aw[i] * ex + std::fabs(c) * 1e-12) * SLACK + TINY;
-                    center[(size_t) i] = c;
-                    radius[(size_t) i] = r;
-                    upper[(size_t) i] = c + r;
-                    if (c > hi) {
-                        hi = c;
-                        seed = i;
-                    }
-                }
-                // 4. rescore the seed with llama.cpp's own Q6_K x Q8_K kernel
-                seed_score = dot(seed);
-                if (!std::isfinite(seed_score)) {
-                    finite = false;
-                } else {
-                    // 5. survivors: seed plus every i != seed with upper_i >= seed_score, ascending ID
-                    keep.reserve(64);
-                    for (int64_t i = 0; i < v; i++) {
-                        if (i == seed || upper[(size_t) i] >= (double) seed_score) keep.push_back((int32_t) i);
-                    }
-                }
-            }
+        keep.reserve(64);
+        for (int64_t i = 0; i < v; i++) {
+            if (i == seed || upper[(size_t) i] >= (double) seed_score) keep.push_back((int32_t) i);
         }
         int32_t pick = 0;
         float pick_score = 0.0f;
-        if (!finite) {
-            // unsupported numerics: dense scan with the kernel (same as stock llama.cpp)
-            float bs = dot(0);
+        if ((int64_t) keep.size() > v / 8) {
+            // dense fallback: llama.cpp's full scan from row 0, lowest ID on ties
+            int32_t best = 0;
+            float bs = seed == 0 ? seed_score : dot(0);
             for (int64_t i = 1; i < v; i++) {
-                const float s = dot(i);
+                const float s = i == seed ? seed_score : dot(i);
                 if (s > bs) {
                     bs = s;
-                    pick = (int32_t) i;
+                    best = (int32_t) i;
                 }
             }
-            pick_score = bs;
-        } else if ((int64_t) keep.size() > v / 8) {
-            // dense fallback: llama.cpp's full scan over the Q6_K head
-            float bs = seed_score;
-            for (int64_t i = 0; i < v; i++) {
-                if (i == seed) continue;
-                const float s = dot(i);
-                if (s > bs) {
-                    bs = s;
-                    pick = (int32_t) i;
-                }
-            }
+            pick = best;
             pick_score = bs;
         } else {
             int32_t best = keep[0];
@@ -320,18 +297,26 @@ void certhead_screen_op(struct ggml_tensor * dst, int ith, int nth, void * userd
             pick = best;
             pick_score = bs;
         }
-        if (audit && finite) {
+        if (audit) {
             int64_t violations = 0;
             double max_ratio = 0.0;
+            int32_t dense_pick = 0;
+            float dense_best = dot(0);
             for (int64_t i = 0; i < v; i++) {
-                const double zd = (double) dot(i);
+                const float z = i == 0 ? dense_best : dot(i);
+                if (i > 0 && z > dense_best) {
+                    dense_best = z;
+                    dense_pick = (int32_t) i;
+                }
+                const double zd = (double) z;
                 if (!(center[(size_t) i] - radius[(size_t) i] <= zd && zd <= center[(size_t) i] + radius[(size_t) i])) violations++;
                 const double ratio = std::fabs(zd - center[(size_t) i]) / radius[(size_t) i];
                 if (ratio > max_ratio) max_ratio = ratio;
             }
-            fprintf(stderr, "certhead: seed=%lld pick=%lld survivors=%lld fallback=%d violations=%lld maxratio=%.6f\n",
-                    (long long) seed, (long long) pick, (long long) keep.size(),
-                    (int) ((int64_t) keep.size() > v / 8), (long long) violations, max_ratio);
+            fprintf(stderr, "certhead: seed=%lld pick=%lld dense=%lld pickok=%d survivors=%lld fallback=%d violations=%lld maxratio=%.6f\n",
+                    (long long) seed, (long long) pick, (long long) dense_pick, (int) (pick == dense_pick),
+                    (long long) keep.size(), (int) ((int64_t) keep.size() > v / 8),
+                    (long long) violations, max_ratio);
         }
         // 6. logits row: the chosen token keeps its kernel score, every other entry is -inf
         for (int64_t i = 0; i < v; i++) out[i] = -INFINITY;
@@ -371,11 +356,12 @@ bool certhead_screen_supported(const ggml_tensor * head, const ggml_tensor * hid
 
 struct ggml_tensor * certhead_screen_build(struct ggml_context * ctx0,
                                            struct ggml_tensor * hidden,
-                                           struct ggml_tensor * head) {
+                                           struct ggml_tensor * head,
+                                           void * model_slot) {
     if (!certhead_screen_supported(head, hidden)) {
         return nullptr;
     }
-    const certhead_state * st = state_for(head);
+    const certhead_state * st = state_from_slot(model_slot, head);
     if (st == nullptr) {
         return nullptr;
     }

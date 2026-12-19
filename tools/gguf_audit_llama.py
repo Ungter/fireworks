@@ -13,7 +13,9 @@ import re
 import subprocess
 from pathlib import Path
 
-LINE = re.compile(r'certhead: seed=(\d+) pick=(\d+) survivors=(\d+) fallback=(\d+) violations=(\d+) maxratio=([0-9.]+)')
+LINE = re.compile(
+    r'certhead: seed=(\d+) pick=(\d+) dense=(\d+) pickok=(\d+) survivors=(\d+) fallback=(\d+) '
+    r'violations=(\d+) maxratio=([0-9.]+)')
 
 
 def main():
@@ -42,12 +44,15 @@ def main():
                          f'({len(prompts)} prompts x {args.steps} steps)')
     out = {
         'positions': n, 'prompts': len(prompts), 'steps': args.steps,
-        'violations': sum(int(r[4]) for r in rows),
-        'maxBoundUse': max((float(r[5]) for r in rows), default=0.0),
-        'meanSurvivors': (sum(int(r[2]) for r in rows) / n) if n else None,
-        'fallbacks': sum(1 for r in rows if int(r[3])),
+        'violations': sum(int(r[6]) for r in rows),
+        'pickMismatches': sum(1 for r in rows if int(r[3]) == 0 or r[1] != r[2]),
+        'maxBoundUse': max((float(r[7]) for r in rows), default=0.0),
+        'meanSurvivors': (sum(int(r[4]) for r in rows) / n) if n else None,
+        'fallbacks': sum(1 for r in rows if int(r[5])),
         'seedChanged': sum(1 for r in rows if r[0] != r[1]),
     }
+    if out['pickMismatches'] != 0:
+        raise SystemExit(f"validation failed: {out['pickMismatches']} picks differ from the dense argmax")
     print(json.dumps(out, indent=1))
     Path(args.out).write_text(json.dumps(out, indent=1), encoding='utf-8')
 

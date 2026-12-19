@@ -29,8 +29,12 @@ bool certhead_screen_supported(const struct ggml_tensor * head, const struct ggm
 
 // Build the screening output tensor [n_vocab, n_tokens] for the hidden state
 // `hidden` [n_embd, n_tokens] and the tied head tensor `head` [n_embd, n_vocab].
-// Returns nullptr when the tensors are not supported; the caller must then fall
-// back to build_lora_mm.
+// `model_slot` points to the owning model's shared_ptr slot: the screening state is
+// created once there, lives exactly as long as that model and is freed with it
+// (no process-wide cache keyed by addresses). Returns nullptr when the tensors or
+// the head values are not supported; the caller must then fall back to
+// build_lora_mm.
 struct ggml_tensor * certhead_screen_build(struct ggml_context * ctx0,
                                            struct ggml_tensor * hidden,
-                                           struct ggml_tensor * head);
+                                           struct ggml_tensor * head,
+                                           void * model_slot);

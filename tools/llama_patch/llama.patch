@@ -10,49 +10,62 @@ index 1638cd8..a1ef49c 100644
      llama.cpp
      llama-adapter.cpp
      llama-arch.cpp
+diff --git a/src/llama-model.h b/src/llama-model.h
+index 650e71d..ade7310 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -836,6 +836,9 @@ struct llama_model {
+     // see llama_model_set_attn_rot
+     bool attn_rot = true;
+ 
++    // CertHead screening state (tools/llama_patch): created once, freed with the model
++    mutable std::shared_ptr<void> certhead_state;
++
+     // for classifier models
+     std::vector<std::string> classifier_labels;
+     std::vector<std::string> decision_labels;
 diff --git a/src/llama-sampler.cpp b/src/llama-sampler.cpp
-index d8cd441..7dbe538 100644
+index d8cd441..676de21 100644
 --- a/src/llama-sampler.cpp
 +++ b/src/llama-sampler.cpp
-@@ -3,6 +3,7 @@
- #include "llama-impl.h"
- #include "llama-vocab.h"
- #include "llama-grammar.h"
-+#include "certhead-screen.h"
+@@ -911,6 +911,35 @@ llama_token llama_sampler_sample(struct llama_sampler * smpl, struct llama_conte
  
- #include "ggml-cpp.h"
+     const int n_vocab = llama_vocab_n_tokens(vocab);
  
-@@ -906,6 +907,28 @@ llama_token llama_sampler_sample(struct llama_sampler * smpl, struct llama_conte
-         return sampled_token;
-     }
- 
-+    if (certhead_screen_enabled()) {
-+        // CERTHEAD_SCREEN=1 writes a winner-only logits row (certified score at the
-+        // chosen token, -inf elsewhere): only greedy-equivalent chains are valid.
-+        auto certhead_sampler_ok = [](const llama_sampler * s) {
-+            const char * n = llama_sampler_name(s);
-+            if (n == nullptr) return false;
-+            return std::strcmp(n, "greedy") == 0 || std::strcmp(n, "dist") == 0 ||
-+                   std::strcmp(n, "temp") == 0 || std::strcmp(n, "top_k") == 0 ||
-+                   std::strcmp(n, "top_p") == 0 || std::strcmp(n, "min_p") == 0 ||
-+                   std::strcmp(n, "top_n_sigma") == 0;
-+        };
-+        if (smpl->iface == &llama_sampler_chain_i) {
-+            auto * chain = (llama_sampler_chain *) smpl->ctx;
-+            for (const auto & node : chain->samplers) {
-+                if (!certhead_sampler_ok(node.ptr)) {
-+                    throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler '") + llama_sampler_name(node.ptr) + "'");
++    {
++        // CertHead screening writes a winner-only logits row (one finite entry, -inf
++        // elsewhere). That row is only valid for a pure greedy sampler: reject any
++        // other sampler chain when the row is winner-only (data-driven, no env flag).
++        const float * certhead_row = llama_get_logits_ith(ctx, idx);
++        if (certhead_row != nullptr) {
++            int certhead_finite = 0;
++            for (int i = 0; i < n_vocab && certhead_finite < 2; i++) {
++                if (certhead_row[i] > -1e30f) certhead_finite++;
++            }
++            if (certhead_finite == 1) {
++                bool certhead_greedy_ok = true;
++                if (smpl->iface == &llama_sampler_chain_i) {
++                    auto * chain = (llama_sampler_chain *) smpl->ctx;
++                    for (const auto & node : chain->samplers) {
++                        const char * n = llama_sampler_name(node.ptr);
++                        if (n == nullptr || std::strcmp(n, "greedy") != 0) certhead_greedy_ok = false;
++                    }
++                } else {
++                    const char * n = llama_sampler_name(smpl);
++                    certhead_greedy_ok = n != nullptr && std::strcmp(n, "greedy") == 0;
++                }
++                if (!certhead_greedy_ok) {
++                    throw std::runtime_error("CertHead screened logits are winner-only: only a pure greedy sampler is supported");
 +                }
 +            }
-+        } else if (!certhead_sampler_ok(smpl)) {
-+            throw std::runtime_error(std::string("CERTHEAD_SCREEN=1 is greedy-only: unsupported sampler '") + llama_sampler_name(smpl) + "'");
 +        }
 +    }
-     const llama_model * model = llama_get_model(ctx);
-     const llama_vocab * vocab = llama_model_get_vocab(model);
- 
++
+     // use pre-allocated buffer from chain if available, otherwise allocate locally
+     std::vector<llama_token_data> * cur_ptr;
+     std::vector<llama_token_data> cur_local;
 diff --git a/src/models/lfm3.cpp b/src/models/lfm3.cpp
-index 33ba4b7..ef2ebf1 100644
+index 33ba4b7..557885b 100644
 --- a/src/models/lfm3.cpp
 +++ b/src/models/lfm3.cpp
 @@ -1,5 +1,6 @@
@@ -73,7 +86,7 @@ index 33ba4b7..ef2ebf1 100644
 +        get_weight_scale(model.output) == nullptr &&
 +        get_input_scale(model.output) == nullptr &&
 +        (hdmd == nullptr || hdmd->rot.find(model.output) == hdmd->rot.end())) {
-+        certhead_out = certhead_screen_build(ctx0, cur, model.output);
++        certhead_out = certhead_screen_build(ctx0, cur, model.output, &model.certhead_state);
 +    }
 +    cur = certhead_out != nullptr ? certhead_out : build_lora_mm(model.output, cur);
      cb(cur, "result_output", -1);
