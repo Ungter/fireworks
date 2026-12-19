@@ -20,6 +20,7 @@ pub mod Norm
 pub mod Comp
 pub mod Ref
 pub mod Upp
+pub mod Kern
 
 -- Σ a_i * a_i
 abbrev pub sqsum : List ℚ → ℚ

@@ -1,0 +1,106 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The rounding of llama.cpp's Q6_K dequantization (step 6, kernel model).
+--
+-- dequantize_row_q6_K computes, in binary32,
+--   w32 = fl32(fl32(d_w * sc) * q)        with d_w (fp16 -> f32) exact,
+--   sc (int8 -> f32) exact, q (int8 -> f32) exact, |q| <= 32,
+-- while the exact value is w = d_w * sc * q. This module bounds |w32 - w|.
+from reals.Rational.Rat use nat, abs, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use mul_comm, mul_nonneg, //_nonneg, ℚ_algebra
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from reals.Solver.Linear use ≤_refl
+from reals.Solver.Order use abs_nonneg, abs-add, mul_mono, mul_mono₂, abs-mul
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+from RattleIeee.Float use binary32
+from RattleFloats.Value use fl
+from CertHeadMath.Norm use fl_abs_error
+from CertHeadMath.Tree use u, e0
+
+u_nn : 𝟘 ≤ u
+u_nn = //_nonneg _ _
+
+e0_nn : 𝟘 ≤ e0
+e0_nn = //_nonneg _ _
+
+-- the two-rounding dequantization error: |w32 - w| <= 3*u*|w| + 40*e0 for |q| <= 32
+pub deq_round : (dw sc q : ℚ) → abs q ≤ nat 32 →
+    abs (fl binary32 (fl binary32 (dw * sc) * q) - dw * sc * q) ≤ nat 3 * u * abs (dw * sc * q) + nat 40 * e0
+deq_round dw sc q hq =
+    let e1 : abs (fl binary32 (dw * sc) - dw * sc) ≤ u * abs (dw * sc) + e0 = fl_abs_error binary32 (dw * sc) in
+    let e2 : abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) ≤
+             u * abs (fl binary32 (dw * sc) * q) + e0 =
+        fl_abs_error binary32 (fl binary32 (dw * sc) * q) in
+    let ap_nn : 𝟘 ≤ abs (dw * sc) = abs_nonneg ℚ_algebra (dw * sc) in
+    let f1 : abs (fl binary32 (dw * sc)) ≤ abs (dw * sc) + (u * abs (dw * sc) + e0) =
+        let t : abs (fl binary32 (dw * sc)) ≤ abs (dw * sc) + abs (fl binary32 (dw * sc) - dw * sc) =
+            subst (λ z. abs z ≤ abs (dw * sc) + abs (fl binary32 (dw * sc) - dw * sc))
+                (sym (ring (reify atom) (unfold alike in tt)))
+                (abs-add ℚ_algebra (dw * sc) (fl binary32 (dw * sc) - dw * sc)) in
+        lin (t & e1) (reify atom) unfold follows in tt in
+    let f2 : abs (fl binary32 (dw * sc)) ≤ (𝟙 + u) * abs (dw * sc) + e0 = lin (f1) (reify atom) unfold follows in tt in
+    let e1_nn : 𝟘 ≤ u * abs (dw * sc) + e0 = lin (ap_nn & u_nn & e0_nn) (reify atom) unfold follows in tt in
+    let f2_nn : 𝟘 ≤ (𝟙 + u) * abs (dw * sc) + e0 = lin (ap_nn & u_nn & e0_nn) (reify atom) unfold follows in tt in
+    let h1 : abs q * abs (fl binary32 (dw * sc) - dw * sc) ≤ abs q * (u * abs (dw * sc) + e0) =
+        mul_mono₂ ℚ_algebra (abs q) (abs q) (abs (fl binary32 (dw * sc) - dw * sc)) (u * abs (dw * sc) + e0)
+            (abs_nonneg ℚ_algebra q) (abs_nonneg ℚ_algebra (fl binary32 (dw * sc) - dw * sc))
+            (≤_refl ℚ_algebra (abs q)) e1 in
+    let qe0 : abs q * e0 ≤ nat 32 * e0 = mul_mono ℚ_algebra (abs q) (nat 32) e0 e0_nn hq in
+    let e0q : e0 * abs q ≤ nat 32 * e0 =
+        subst (λ z. z ≤ nat 32 * e0) (sym (mul_comm e0 (abs q))) qe0 in
+    let qp : abs (dw * sc) * abs q ≡ abs (dw * sc * q) = sym (abs-mul ℚ_algebra (dw * sc) q) in
+    let g1 : abs q * abs (fl binary32 (dw * sc) - dw * sc) ≤ u * abs (dw * sc * q) + nat 32 * e0 =
+        lin (h1 & qp & qe0 & e0q) (reify atom) unfold follows in tt in
+    let h2 : abs (fl binary32 (dw * sc)) * abs q ≤ ((𝟙 + u) * abs (dw * sc) + e0) * abs q =
+        mul_mono₂ ℚ_algebra (abs (fl binary32 (dw * sc))) ((𝟙 + u) * abs (dw * sc) + e0) (abs q) (abs q)
+            (abs_nonneg ℚ_algebra (fl binary32 (dw * sc))) (abs_nonneg ℚ_algebra q) f2 (≤_refl ℚ_algebra (abs q)) in
+    let fp : abs (fl binary32 (dw * sc)) * abs q ≡ abs (fl binary32 (dw * sc) * q) =
+        sym (abs-mul ℚ_algebra (fl binary32 (dw * sc)) q) in
+    let h3 : abs (fl binary32 (dw * sc) * q) ≤ ((𝟙 + u) * abs (dw * sc) + e0) * abs q =
+        subst (λ z. z ≤ ((𝟙 + u) * abs (dw * sc) + e0) * abs q) fp h2 in
+    let h3_nn : 𝟘 ≤ ((𝟙 + u) * abs (dw * sc) + e0) * abs q =
+        mul_nonneg ((𝟙 + u) * abs (dw * sc) + e0) (abs q) f2_nn (abs_nonneg ℚ_algebra q) in
+    let h4 : u * abs (fl binary32 (dw * sc) * q) ≤ u * (((𝟙 + u) * abs (dw * sc) + e0) * abs q) =
+        mul_mono₂ ℚ_algebra u u (abs (fl binary32 (dw * sc) * q)) (((𝟙 + u) * abs (dw * sc) + e0) * abs q)
+            u_nn (abs_nonneg ℚ_algebra (fl binary32 (dw * sc) * q)) (≤_refl ℚ_algebra u) h3 in
+    let g2 : abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) ≤
+             u * (((𝟙 + u) * abs (dw * sc) + e0) * abs q) + e0 =
+        lin (e2 & h4) (reify atom) unfold follows in tt in
+    let tri : abs (fl binary32 (fl binary32 (dw * sc) * q) - dw * sc * q) ≤
+              abs q * abs (fl binary32 (dw * sc) - dw * sc) +
+              abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) =
+        let mid : fl binary32 (fl binary32 (dw * sc) * q) - dw * sc * q ≡
+                  (fl binary32 (dw * sc) * q - dw * sc * q) +
+                  (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) =
+            ring (reify atom) (unfold alike in tt) in
+        let ab : abs ((fl binary32 (dw * sc) * q - dw * sc * q) +
+                      (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q)) ≤
+                 abs (fl binary32 (dw * sc) * q - dw * sc * q) +
+                 abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) =
+            abs-add ℚ_algebra (fl binary32 (dw * sc) * q - dw * sc * q)
+                (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) in
+        let feq : fl binary32 (dw * sc) * q - dw * sc * q ≡ q * (fl binary32 (dw * sc) - dw * sc) =
+            ring (reify atom) (unfold alike in tt) in
+        let fact : abs (fl binary32 (dw * sc) * q - dw * sc * q) ≡ abs q * abs (fl binary32 (dw * sc) - dw * sc) =
+            ap abs feq ∙ abs-mul ℚ_algebra q (fl binary32 (dw * sc) - dw * sc) in
+        let ab2 : abs ((fl binary32 (dw * sc) * q - dw * sc * q) +
+                       (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q)) ≤
+                  abs q * abs (fl binary32 (dw * sc) - dw * sc) +
+                  abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q) =
+            subst (λ z. abs ((fl binary32 (dw * sc) * q - dw * sc * q) +
+                             (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q)) ≤
+                        z + abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q))
+                fact ab in
+        subst (λ z. abs z ≤ abs q * abs (fl binary32 (dw * sc) - dw * sc) +
+                        abs (fl binary32 (fl binary32 (dw * sc) * q) - fl binary32 (dw * sc) * q))
+            (sym mid) ab2 in
+    let dist : ((𝟙 + u) * abs (dw * sc) + e0) * abs q ≡
+               (𝟙 + u) * (abs (dw * sc) * abs q) + e0 * abs q =
+        ring (reify atom) (unfold alike in tt) in
+    let un : 𝟘 ≤ u - u * u = lin (u_nn) (reify atom) unfold follows in tt in
+    let w_nn : 𝟘 ≤ abs (dw * sc * q) = abs_nonneg ℚ_algebra (dw * sc * q) in
+    let p_nn : 𝟘 ≤ (u - u * u) * abs (dw * sc * q) = mul_nonneg (u - u * u) (abs (dw * sc * q)) un w_nn in
+    let c_nn : 𝟘 ≤ (nat 7 - nat 32 * u) * e0 = mul_nonneg (nat 7 - nat 32 * u) e0 (lin (u_nn) (reify atom) unfold follows in tt) e0_nn in
+    lin (tri & g1 & g2 & qp & qe0 & e0q & dist & p_nn & c_nn & u_nn & e0_nn) (reify atom) unfold follows in tt
