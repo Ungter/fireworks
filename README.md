@@ -70,7 +70,7 @@ npm run build
 | C++ INT8 prototype, 3 models, 896 positions | done — 0 decision errors (`experiments/certhead-results.json`) |
 | TS port of head + GPT-NeoX body + tokenizer | done — matches C++ harness stats and torch tokens on all 384 pythia positions |
 | Web demo | done — runs fully client-side |
-| Machine-checked bound proof (AnTT, `proof/math/`) | 294 declarations admitted, 0 rejected: row-bound arithmetic at γ(m+5) for depth D ≤ 69 and width ≤ 2048 (contract v2), upper rounding (`upper_ge`), FMA reference model, `row_certified` — conditional on the open model links in `docs/rattle-proof-status.md` |
+| Machine-checked bound proof (AnTT, `proof/math/`) | 298 declarations admitted, 0 rejected: row-bound arithmetic at γ(m+5) for depth D ≤ 69 and width ≤ 2048 (contract v2), upper rounding (`upper_ge`), FMA reference model, `row_certified` — conditional on the open model links in `docs/rattle-proof-status.md` |
 | Machine-checked selection layer (Rattle, `proof/certhead/`) | done — integer accumulation, certified pick, fallback |
 | Rattle refinement of the running bound code | open — the running kernel has not been proved to compute the modelled bounds |
 

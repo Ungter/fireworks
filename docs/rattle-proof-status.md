@@ -68,7 +68,7 @@ accumulation) and the running-kernel refinement remain open.
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
 (mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 122,
-Norm 62, Ref 47, Comp 40, Kern 3, Upp 5 — 297 declarations admitted, 0 rejected, 0 holes.
+Norm 62, Ref 47, Comp 40, Kern 4, Upp 5 — 298 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
 |---|---|---|
@@ -95,7 +95,7 @@ Norm 62, Ref 47, Comp 40, Kern 3, Upp 5 — 297 declarations admitted, 0 rejecte
 | **upper rounded up** | `proof/math/src/Upp.antt` | `upper_ge`: for `R ≥ 0`, `|c| ≤ 2^60`, `R ≤ 2^60`, `c + R ≤ fl64(fl64(c + R) + (|c| + |R|)·2^-50 + 2^-1071)`; the code adds `(|c| + |R|)·2^-49 + 2^-1070`, which dominates that margin |
 | **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain, a runtime γ `gammaR` with `0 ≤ gammaR ≤ 1` and `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` and `c12_close` are standalone lemmas (only `gamma_rounds` has premises; neither is a transfer through the rounded chain) |
 
-`antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40, Kern 3, Upp 5 — 297 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 122, Norm 62, Ref 47, Comp 40, Kern 4, Upp 5 — 298 declarations admitted, 0 rejected, 0 holes.
 
 ### Open model links (what `row_certified` is conditional on)
 
@@ -217,7 +217,7 @@ The script:
    commit, checksums verified): `antt` (the AnTT checker, 61 MB) and `rattle` (the
    bootstrapped compiler, `build/rattle`, 112 MB) — so the 4–6 h bootstrap is skipped;
 3. copies `proof/math/` into `examples/certhead-math/` and runs `antt check src`
-   (297 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
+   (298 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
 4. copies `proof/certhead/` into `examples/certhead/` and runs
    `bazel build //examples/certhead:certhead` and `bazel test //examples/certhead:certhead_test`.
 
