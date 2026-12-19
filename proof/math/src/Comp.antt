@@ -22,7 +22,7 @@ from RattleFloats.Value use fl, unit_error, underflow_error
 from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
 from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, d37_lt, u
-from CertHeadMath.Norm use slack, fl_zero, u64, e064
+from CertHeadMath.Norm use fl_zero, u64, e064
 
 -- pointwise difference of two lists
 abbrev pub subv : List ℚ → List ℚ → List ℚ
@@ -135,7 +135,7 @@ pub row_bound :
     → sqsum x ≤ orig_x * orig_x
     → sqsum (subv x xq) ≤ err_x * err_x
     → abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center
-    → ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112) ≤ R
+    → ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112) ≤ R
     → abs (eval t - center) ≤ R
 row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
     hdepth hwx hww hwq hdot hmag how hew haw hox hex hsw hswq hswq' hx hxq hcenter hR =
@@ -203,19 +203,25 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
         mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
     let X_nn : 𝟘 ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) =
         lin (g3 & g4 & g5) (reify atom) unfold follows in tt in
-    let slack_ge1 : 𝟙 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
-    let sgap : 𝟘 ≤ slack - 𝟙 = lin (slack_ge1) (reify atom) unfold follows in tt in
+    let slack_ge1 : 𝟙 ≤ 𝟙 + 1 // (2 ^ 35) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let sgap : 𝟘 ≤ (𝟙 + 1 // (2 ^ 35)) - 𝟙 = lin (slack_ge1) (reify atom) unfold follows in tt in
     let grow : ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112)
-            ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112) =
+            ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112) =
         lin ((X_nn ✕ sgap) & X_nn & slack_ge1) (reify atom) unfold follows in tt in
     ≤_trans (abs (eval t - center))
-        (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112))
+        (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
         R (≤_trans (abs (eval t - center))
             (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112))
-            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112))
+            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112))
             total grow) hR
 
 -- ---- the fp64 centre rounding
+
+u64_le : u64 ≤ 1 // (2 ^ 52)
+u64_le = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+e0_nn : 𝟘 ≤ e064
+e0_nn = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
 
 fl_abs_error : (f : Format) (x : ℚ) → abs (fl f x - x) ≤ unit_error f * abs x + underflow_error f
 fl_abs_error f x =
@@ -359,5 +365,196 @@ centre_close qw qx sw sx center hlen hcenter hP hP31 hsx hsw =
                         subst (λ z. abs ex ≤ abs center + z) abseq ad in
                     lin (exadd & err1 & ex298 & u64_le & e0_nn) (reify atom) unfold follows in tt in
                 lin (err1 & c_low & ex298 & u64_le & e0_nn) (reify atom) unfold follows in tt ] ] ]
+
+-- ---- the fp64 radius arithmetic (JS evaluation order in src/certhead/head.ts)
+
+abbrev pub slackC : ℚ
+slackC = fl binary64 (𝟙 + 1 // (10 ^ 10))
+
+abbrev pub tinyC : ℚ
+tinyC = fl binary64 (1 // (10 ^ 19))
+
+abbrev pub rad0 : ℚ → ℚ → ℚ
+rad0 gamma ow = fl binary64 (gamma * ow)
+
+abbrev pub radA : ℚ → ℚ → ℚ → ℚ
+radA gamma ow ew = fl binary64 (rad0 gamma ow + ew)
+
+abbrev pub radB : ℚ → ℚ → ℚ → ℚ → ℚ
+radB gamma ow ew ox = fl binary64 (radA gamma ow ew * ox)
+
+abbrev pub radC : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+radC gamma ow ew ox aw ex = fl binary64 (radB gamma ow ew ox + fl binary64 (aw * ex))
+
+abbrev pub radD : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+radD gamma ow ew ox aw ex center =
+    fl binary64 (radC gamma ow ew ox aw ex + fl binary64 (abs center * (1 // (10 ^ 12))))
+
+abbrev pub radR : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+radR gamma ow ew ox aw ex center =
+    fl binary64 (fl binary64 (radD gamma ow ew ox aw ex center * slackC) + tinyC)
+
+-- the computed radius dominates bracket * (1 + 2^-35) + 2^-112
+pub radius_dominates :
+    (gamma ow ew aw ox ex center : ℚ) →
+    𝟘 ≤ gamma → 𝟘 ≤ ow → 𝟘 ≤ ew → 𝟘 ≤ aw → 𝟘 ≤ ox → 𝟘 ≤ ex →
+    gamma ≤ 𝟙 → ow ≤ nat (2 ^ 30) → ew ≤ nat (2 ^ 30) → aw ≤ nat (2 ^ 30) → ox ≤ nat (2 ^ 30) → ex ≤ nat (2 ^ 30) →
+    ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 + 1 // (2 ^ 35)) + 1 // (2 ^ 112)
+        ≤ radR gamma ow ew ox aw ex center
+radius_dominates gamma ow ew aw ox ex center hg how hew haw hox hex hg1 how30 hew30 haw30 hox30 hex30 =
+    let t1 = rad0 gamma ow in
+    let t2 = radA gamma ow ew in
+    let t3 = radB gamma ow ew ox in
+    let t4 = fl binary64 (aw * ex) in
+    let t5 = radC gamma ow ew ox aw ex in
+    let t6 = fl binary64 (abs center * (1 // (10 ^ 12))) in
+    let t7 = radD gamma ow ew ox aw ex center in
+    let t8 = fl binary64 (t7 * slackC) in
+    let R = radR gamma ow ew ox aw ex center in
+    let u64_nn : 𝟘 ≤ u64 = lin (u64_le) (reify atom) unfold follows in tt in
+    let e0_nn : 𝟘 ≤ e064 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let g0 : 𝟘 ≤ gamma * ow = mul_nonneg _ _ hg how in
+    let b0_nn : 𝟘 ≤ (gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12)) =
+        let p1 : 𝟘 ≤ gamma * ow + ew = lin (g0 & hew) (reify atom) unfold follows in tt in
+        let p2 : 𝟘 ≤ (gamma * ow + ew) * ox = mul_nonneg _ _ p1 hox in
+        let p3 : 𝟘 ≤ aw * ex = mul_nonneg _ _ haw hex in
+        let p4 : 𝟘 ≤ abs center * (1 // (10 ^ 12)) =
+            mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+        lin (p2 & p3 & p4) (reify atom) unfold follows in tt in
+    -- step 1
+    let s1 : gamma * ow * (𝟙 - u64) - e064 ≤ t1 =
+        let f = fl_abs_error binary64 (gamma * ow) in
+        let ab : abs (gamma * ow) ≡ gamma * ow = abs_of_nonneg ℚ_algebra (gamma * ow) g0 in
+        let f' : abs (t1 - gamma * ow) ≤ u64 * (gamma * ow) + e064 =
+            subst (λ z. abs (t1 - gamma * ow) ≤ u64 * z + e064) ab f in
+        lin (f' & neg-≤-abs ℚ_algebra (t1 - gamma * ow)) (reify atom) unfold follows in tt in
+    let one_m : 𝟘 ≤ 𝟙 - u64 = lin (u64_le) (reify atom) unfold follows in tt in
+    let t1_nn : 𝟘 ≤ t1 = fl_nonneg binary64 (gamma * ow) g0 in
+    let sum1_nn : 𝟘 ≤ t1 + ew = lin (t1_nn & hew) (reify atom) unfold follows in tt in
+    -- step 2: t2 >= (gamma ow + ew)(1-u)^2 - 2e
+    let f2 : abs (t2 - (t1 + ew)) ≤ u64 * (t1 + ew) + e064 =
+        subst (λ z. abs (t2 - (t1 + ew)) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t1 + ew) sum1_nn)
+            (fl_abs_error binary64 (t1 + ew)) in
+    let s2 : (gamma * ow + ew) * ((𝟙 - u64) * (𝟙 - u64)) - nat 2 * e064 ≤ t2 =
+        lin (s1 & f2 & neg-≤-abs ℚ_algebra (t2 - (t1 + ew)) & (hew ✕ one_m ✕ u64_nn) & one_m & u64_nn)
+            (reify atom) unfold follows in tt in
+    let K : ℚ = 1 // (2 ^ 990) in
+    let K_nn : 𝟘 ≤ K = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let t2_nn : 𝟘 ≤ t2 = fl_nonneg binary64 (t1 + ew) sum1_nn in
+    -- step 3: t3 >= (gamma ow + ew) ox (1-3u) - K
+    let ox_nn : 𝟘 ≤ ox = hox in
+    let t2ox_nn : 𝟘 ≤ t2 * ox = mul_nonneg _ _ t2_nn hox in
+    let f3 : abs (t3 - t2 * ox) ≤ u64 * (t2 * ox) + e064 =
+        subst (λ z. abs (t3 - t2 * ox) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t2 * ox) t2ox_nn)
+            (fl_abs_error binary64 (t2 * ox)) in
+    let gapox : 𝟘 ≤ nat (2 ^ 30) - ox = lin (hox30) (reify atom) unfold follows in tt in
+    let u2_nn : 𝟘 ≤ u64 * u64 = mul_nonneg _ _ u64_nn u64_nn in
+    let three_m : 𝟘 ≤ nat 3 - u64 = lin (u64_le) (reify atom) unfold follows in tt in
+    let g3 : t2 * ox * (𝟙 - u64) - e064 ≤ t3 =
+        lin (f3 & neg-≤-abs ℚ_algebra (t3 - t2 * ox) & t2ox_nn & one_m & u64_nn) (reify atom) unfold follows in tt in
+    let h3 : (gamma * ow + ew) * ox * ((𝟙 - u64) * (𝟙 - u64) * (𝟙 - u64)) - nat 2 * e064 * ox * (𝟙 - u64) ≤ t2 * ox * (𝟙 - u64) =
+        lin (((hox ✕ one_m) ✕ s2)) (reify atom) unfold follows in tt in
+    let gox_nn : 𝟘 ≤ (gamma * ow + ew) * ox =
+        mul_nonneg _ _ (lin (g0 & hew) (reify atom) unfold follows in tt) hox in
+    let s3 : (gamma * ow + ew) * ox * (𝟙 - nat 3 * u64) - K ≤ t3 =
+        lin (g3 & h3 & ((u2_nn ✕ three_m) ✕ gox_nn) & (gapox ✕ e0_nn) & (e0_nn ✕ hox ✕ u64_nn)
+              & gox_nn & hox & one_m & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 4: t4 >= aw ex (1-u) - K
+    let awex_nn : 𝟘 ≤ aw * ex = mul_nonneg _ _ haw hex in
+    let f4 : abs (t4 - aw * ex) ≤ u64 * (aw * ex) + e064 =
+        subst (λ z. abs (t4 - aw * ex) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (aw * ex) awex_nn)
+            (fl_abs_error binary64 (aw * ex)) in
+    let s4 : aw * ex * (𝟙 - u64) - K ≤ t4 =
+        lin (f4 & neg-≤-abs ℚ_algebra (t4 - aw * ex) & awex_nn & one_m & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 5: t5 >= ((gamma ow + ew) ox + aw ex) (1-4u) - 3K
+    let t3_nn : 𝟘 ≤ t3 = fl_nonneg binary64 (t2 * ox) t2ox_nn in
+    let t4_nn : 𝟘 ≤ t4 = fl_nonneg binary64 (aw * ex) awex_nn in
+    let sum34_nn : 𝟘 ≤ t3 + t4 = lin (t3_nn & t4_nn) (reify atom) unfold follows in tt in
+    let f5 : abs (t5 - (t3 + t4)) ≤ u64 * (t3 + t4) + e064 =
+        subst (λ z. abs (t5 - (t3 + t4)) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t3 + t4) sum34_nn)
+            (fl_abs_error binary64 (t3 + t4)) in
+    let s5 : ((gamma * ow + ew) * ox + aw * ex) * (𝟙 - nat 4 * u64) - nat 3 * K ≤ t5 =
+        lin (s3 & s4 & f5 & neg-≤-abs ℚ_algebra (t5 - (t3 + t4))
+              & (u2_nn ✕ gox_nn) & (u2_nn ✕ awex_nn) & (u64_nn ✕ awex_nn) & (one_m ✕ s3) & (one_m ✕ s4)
+              & (K_nn ✕ u64_nn) & u64_nn & one_m & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 6: t6 >= |center| 1e-12 (1-u) - K
+    let c6_nn : 𝟘 ≤ abs center * (1 // (10 ^ 12)) =
+        mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+    let f6 : abs (t6 - abs center * (1 // (10 ^ 12))) ≤ u64 * (abs center * (1 // (10 ^ 12))) + e064 =
+        subst (λ z. abs (t6 - abs center * (1 // (10 ^ 12))) ≤ u64 * z + e064)
+            (abs_of_nonneg ℚ_algebra (abs center * (1 // (10 ^ 12))) c6_nn)
+            (fl_abs_error binary64 (abs center * (1 // (10 ^ 12)))) in
+    let s6 : abs center * (1 // (10 ^ 12)) * (𝟙 - u64) - K ≤ t6 =
+        lin (f6 & neg-≤-abs ℚ_algebra (t6 - abs center * (1 // (10 ^ 12))) & c6_nn & one_m & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 7: t7 >= B0 (1-5u) - 5K
+    let t5_nn : 𝟘 ≤ t5 = fl_nonneg binary64 (t3 + t4) sum34_nn in
+    let t6_nn : 𝟘 ≤ t6 = fl_nonneg binary64 (abs center * (1 // (10 ^ 12))) c6_nn in
+    let sum56_nn : 𝟘 ≤ t5 + t6 = lin (t5_nn & t6_nn) (reify atom) unfold follows in tt in
+    let f7 : abs (t7 - (t5 + t6)) ≤ u64 * (t5 + t6) + e064 =
+        subst (λ z. abs (t7 - (t5 + t6)) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t5 + t6) sum56_nn)
+            (fl_abs_error binary64 (t5 + t6)) in
+    let gab_nn : 𝟘 ≤ (gamma * ow + ew) * ox + aw * ex = lin (gox_nn & awex_nn) (reify atom) unfold follows in tt in
+    let s7 : ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * (𝟙 - nat 5 * u64)
+                - nat 5 * K ≤ t7 =
+        lin (s5 & s6 & f7 & neg-≤-abs ℚ_algebra (t7 - (t5 + t6))
+              & (u2_nn ✕ gab_nn) & (u2_nn ✕ c6_nn) & (u64_nn ✕ c6_nn) & (one_m ✕ s5) & (one_m ✕ s6)
+              & (K_nn ✕ u64_nn) & u64_nn & one_m & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 8: t8 >= B0 S (1-6u) - 11K
+    let sC_nn : 𝟘 ≤ slackC =
+        fl_nonneg binary64 (𝟙 + 1 // (10 ^ 10)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+    let sC_le2 : slackC ≤ nat 2 =
+        let pos10 : 𝟘 ≤ 𝟙 + 1 // (10 ^ 10) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+        let ff = fl_abs_error binary64 (𝟙 + 1 // (10 ^ 10)) in
+        let ab : abs (𝟙 + 1 // (10 ^ 10)) ≡ 𝟙 + 1 // (10 ^ 10) =
+            abs_of_nonneg ℚ_algebra (𝟙 + 1 // (10 ^ 10)) pos10 in
+        lin (subst (λ z. abs (slackC - (𝟙 + 1 // (10 ^ 10))) ≤ u64 * z + e064) ab ff
+              & ≤-abs ℚ_algebra (slackC - (𝟙 + 1 // (10 ^ 10))) & (pos10 ✕ u64_le) & u64_le & e0_nn)
+            (reify atom) unfold follows in tt in
+    let sC_low : 𝟙 + 1 // (10 ^ 10) - nat 2 * u64 - K ≤ slackC =
+        let ff = fl_abs_error binary64 (𝟙 + 1 // (10 ^ 10)) in
+        let ab : abs (𝟙 + 1 // (10 ^ 10)) ≡ 𝟙 + 1 // (10 ^ 10) =
+            abs_of_nonneg ℚ_algebra (𝟙 + 1 // (10 ^ 10)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+        lin (subst (λ z. abs (slackC - (𝟙 + 1 // (10 ^ 10))) ≤ u64 * z + e064) ab ff
+              & neg-≤-abs ℚ_algebra (slackC - (𝟙 + 1 // (10 ^ 10))) & u64_le & e0_nn)
+            (reify atom) unfold follows in tt in
+    let t7_nn : 𝟘 ≤ t7 = fl_nonneg binary64 (t5 + t6) sum56_nn in
+    let t7S_nn : 𝟘 ≤ t7 * slackC = mul_nonneg _ _ t7_nn sC_nn in
+    let f8 : abs (t8 - t7 * slackC) ≤ u64 * (t7 * slackC) + e064 =
+        subst (λ z. abs (t8 - t7 * slackC) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t7 * slackC) t7S_nn)
+            (fl_abs_error binary64 (t7 * slackC)) in
+    let s8 : ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * slackC * (𝟙 - nat 6 * u64)
+                - nat 11 * K ≤ t8 =
+        lin (s7 & f8 & neg-≤-abs ℚ_algebra (t8 - t7 * slackC) & sC_le2 & sC_nn & t7_nn
+              & (u2_nn ✕ (b0_nn ✕ sC_nn)) & ((sC_nn ✕ one_m) ✕ s7) & (sC_le2 ✕ K_nn) & (K_nn ✕ u64_nn) & b0_nn & one_m & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- step 9: R >= B0 S (1-7u) + T (1-u) - 13K
+    let T_nn : 𝟘 ≤ tinyC =
+        fl_nonneg binary64 (1 // (10 ^ 19)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+    let t8_nn : 𝟘 ≤ t8 = fl_nonneg binary64 (t7 * slackC) t7S_nn in
+    let sum8T_nn : 𝟘 ≤ t8 + tinyC = lin (t8_nn & T_nn) (reify atom) unfold follows in tt in
+    let f9 : abs (R - (t8 + tinyC)) ≤ u64 * (t8 + tinyC) + e064 =
+        subst (λ z. abs (R - (t8 + tinyC)) ≤ u64 * z + e064) (abs_of_nonneg ℚ_algebra (t8 + tinyC) sum8T_nn)
+            (fl_abs_error binary64 (t8 + tinyC)) in
+    let s9 : ((gamma * ow + ew) * ox + aw * ex + abs center * (1 // (10 ^ 12))) * slackC * (𝟙 - nat 7 * u64)
+                + tinyC * (𝟙 - u64) - nat 13 * K ≤ R =
+        lin (s8 & f9 & neg-≤-abs ℚ_algebra (R - (t8 + tinyC)) & sC_nn & t8_nn & T_nn
+              & (u2_nn ✕ (b0_nn ✕ sC_nn)) & (one_m ✕ s8) & (K_nn ✕ u64_nn) & b0_nn & one_m & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    -- T is above 2^-112 + 20K
+    let T_low : 1 // (2 ^ 112) + nat 20 * K ≤ tinyC * (𝟙 - u64) =
+        let ff = fl_abs_error binary64 (1 // (10 ^ 19)) in
+        let ab : abs (1 // (10 ^ 19)) ≡ 1 // (10 ^ 19) =
+            abs_of_nonneg ℚ_algebra (1 // (10 ^ 19)) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+        lin (subst (λ z. abs (tinyC - 1 // (10 ^ 19)) ≤ u64 * z + e064) ab ff
+              & neg-≤-abs ℚ_algebra (tinyC - 1 // (10 ^ 19)) & one_m & u64_le & u64_nn & e0_nn)
+            (reify atom) unfold follows in tt in
+    let one7 : 𝟘 ≤ 𝟙 - nat 7 * u64 = lin (u64_le) (reify atom) unfold follows in tt in
+    lin (s9 & sC_low & T_low & ((sC_low ✕ one7) ✕ b0_nn) & sC_nn & b0_nn & u64_le & u64_nn & one_m & K_nn)
+        (reify atom) unfold follows in tt
 
 
