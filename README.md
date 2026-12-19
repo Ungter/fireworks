@@ -66,6 +66,11 @@ npm run build
 | Machine-checked selection layer (Rattle, `proof/certhead/`) | done — integer accumulation, certified pick, fallback |
 | Rattle refinement of the running bound code | proposed, not yet demonstrated (the remaining proof step) |
 
+To re-check both proofs on a fresh Linux/WSL machine without the 4–6 h Rattle bootstrap:
+`proof/reproduce.sh` (pinned Rattle checkout + prebuilt `antt`/`rattle` from the
+[`proof-binaries`](https://github.com/Ungter/fireworks/releases/tag/proof-binaries) release;
+AnTT check in seconds, Rattle crate build + tests in minutes — see `docs/rattle-proof-status.md`).
+
 AI assistance (Empryo / Nexus) was used to build the port and demo; disclosed per the
 buildathon rules.
 

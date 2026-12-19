@@ -138,7 +138,33 @@ Notes (found while wiring the composition):
 - the runtime γ is `fl64(γ_D)`; `gamma_rounds` proves `γ_D ≤ fl64(γ_D)·(1 + 2^-50)`,
   which `row_certified` takes as its `gammaR` relation.
 
-## How to resume
+## Reproduce on a fresh machine (no Rattle bootstrap)
+
+```sh
+proof/reproduce.sh            # workdir: ./proof-work
+```
+
+Needs x86-64 Linux (or WSL2), git, curl, Bazelisk (as `bazel`), ~10 GB disk and network.
+The script:
+
+1. clones the public Rattle repo at the pinned commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`
+   (https://github.com/anthropics/rattle);
+2. downloads the prebuilt proof-check binaries from this repo's `proof-binaries` release
+   (https://github.com/Ungter/fireworks/releases/tag/proof-binaries, built from the same
+   commit, checksums verified): `antt` (the AnTT checker, 61 MB) and `rattle` (the
+   bootstrapped compiler, `build/rattle`, 112 MB) — so the 4–6 h bootstrap is skipped;
+3. copies `proof/math/` into `examples/certhead-math/` and runs `antt check src`
+   (278 declarations admitted, 0 rejected, 0 holes — a cold check takes seconds);
+4. copies `proof/certhead/` into `examples/certhead/` and runs
+   `bazel build //examples/certhead:certhead` and `bazel test //examples/certhead:certhead_test`.
+
+Trust note: `antt` and `rattle` are trusted binaries — the same trust the Rattle bootstrap
+itself has (its final compiler is not verified). To rebuild the compiler from source, run
+Rattle's `bootstrap.sh` (4–6 h), or `bootstrap.sh <given compiler>` with the release binary
+(much faster, but then that compiler is trusted). The proofs are rechecked by `antt` / the
+compiler; nothing else is assumed.
+
+## How to resume (development checkout)
 
 ```sh
 # math check:
