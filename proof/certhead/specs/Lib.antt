@@ -16,6 +16,10 @@ from std.Path use ◌≡◌
 abbrev pub AbsLe : ℕ → ℤ → Type 0
 AbsLe b n = neg_ℤ (pos b) ≤ℤ n × n ≤ℤ pos b
 
+-- a decoded INT6 code: -32 <= n <= 31
+abbrev pub Int6Code : ℤ → Type 0
+Int6Code n = neg_ℤ (pos 32) ≤ℤ n × n ≤ℤ pos 31
+
 -- The exact integer sum of products of two lists, paired from the front.
 abbrev pub dot_sum : List ℤ → List ℤ → ℤ
 dot_sum [] _ = pos 0

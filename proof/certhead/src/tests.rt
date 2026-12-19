@@ -1,7 +1,16 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{certified_pick, proxy_dot6};
+use crate::{certified_pick, int6_decode, proxy_dot6};
+
+/// Packed INT6 decode: 6-bit two's complement, bits 0..63 -> -32..31.
+#[test]
+fn int6_decode_range() {
+    assert!(int6_decode(0) == 0);
+    assert!(int6_decode(31) == 31);
+    assert!(int6_decode(32) == -32);
+    assert!(int6_decode(63) == -1);
+}
 
 /// Contract v2: the INT6xINT16 dot at the INT6 and INT16 limits (decoded i8 codes).
 #[test]
