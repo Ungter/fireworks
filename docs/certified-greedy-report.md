@@ -190,6 +190,8 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `lfm3-int4-rep
   (median +4.6%, ratio of medians +1.7%)** — noisy on a shared host, not a robust ≥5% claim;
   peak RSS (VmHWM, max sampled, KiB) **1.944 GB dense vs 2.204 GB screened** (the screening
   state: INT6 codes as int8 262 MB + norms). Energy is not measured (no meter in WSL).
+  Demo transcript (`tools/gguf_demo.py` → `docs/results/demo-transcript.md`): 3 prompts × 24
+  steps, stock and screened llama.cpp print the same text from the same file.
 
 ## What is not claimed
 
