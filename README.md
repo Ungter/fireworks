@@ -62,7 +62,9 @@ npm run build
 | C++ prototype, 3 models, 896 positions | done — 0 decision errors (`experiments/certhead-results.json`) |
 | TS port of head + GPT-NeoX body + tokenizer | done — matches C++ harness stats and torch tokens on all 384 pythia positions |
 | Web demo | done — runs fully client-side |
-| Machine-checked bound proof (Rattle refinement backend) | proposed, not yet demonstrated |
+| Machine-checked bound proof (AnTT, `proof/math/`) | done — 268 declarations admitted, 0 rejected: row bound arithmetic, reference reduction model, certified row bound (`docs/rattle-proof-status.md`) |
+| Machine-checked selection layer (Rattle, `proof/certhead/`) | done — integer accumulation, certified pick, fallback |
+| Rattle refinement of the running bound code | proposed, not yet demonstrated (the remaining proof step) |
 
 AI assistance (Empryo / Nexus) was used to build the port and demo; disclosed per the
 buildathon rules.
