@@ -93,9 +93,13 @@ reproduced) and measures its own timings client-side — see `README.md`.
 
 - Not lossless INT8 compression of the whole model: the body and its cache are
   untouched, and body changes can change the head's input.
-- No proof yet that the running kernel computes valid bounds. The radius
-  formula is derived in the proposal; carrying it through Rattle's verified
-  refinement backend is the proposed next step.
+- No proof yet that the **running** kernel computes valid bounds. The row-bound
+  arithmetic and the reference-reduction model are now machine-checked in AnTT
+  (`proof/math/`: tree error, fp64 norms, centre rounding, fp64 radius chain,
+  `refTree` for the contract §2 reduction, and the assembled `row_certified` —
+  see `docs/rattle-proof-status.md`) and the selection layer is proved in
+  Rattle (`proof/certhead/`); the remaining step is the refinement link from the
+  running quantization/norm/radius code to that model.
 - 896 positions, one machine, three small models, batch 1, CPU only. No GPU,
   batch, or training claims.
 

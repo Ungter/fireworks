@@ -7,8 +7,8 @@ uses); nothing here is assumed or paper-argued.
 ## Machine-checked so far (AnTT, standalone project `proof/math/`)
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
-(mounts in `antt-project.json` point at the rattle checkout). 79 declarations
-admitted, 0 rejected, 0 holes.
+(mounts in `antt-project.json` point at the rattle checkout). Lib 18, Tree 106,
+Norm 62, Ref 46, Comp 36 — 268 declarations admitted, 0 rejected, 0 holes.
 
 | theorem | file | statement |
 |---|---|---|
@@ -30,8 +30,10 @@ admitted, 0 rejected, 0 holes.
 | **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·(1+2^-35) + 2^-112 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
 | **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
 | **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-112 ≤ R` |
+| **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the reference FP32 score satisfies `close (γ₃₇·Σ\|w_i x_i\| + 2^-112) z (dot w x)` |
+| **certified row bound** | `proof/math/src/Comp.antt` | `row_certified`: for a supported row/vector in the contract domain, `\|eval (refTree w x m) − center\| ≤ radR γ₃₇ ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center` — the whole chain assembled |
 
-`antt check src`: Lib 18, Tree 104, Norm 59, Comp 28 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 106, Norm 62, Ref 46, Comp 36 — 268 declarations admitted, 0 rejected, 0 holes.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -64,19 +66,24 @@ concrete tie fixture and returns 0; its verdict is the backend's
 
 This proves the **selection layer** (integer accumulation + certified pick over
 given scores and upper bounds). The one-row **bound** (that `upper_i` covers
-the reference FP32 score) is the AnTT math above plus the fp64 norm and radius
-arithmetic still to be formalized.
+the reference FP32 score) is the AnTT math in `proof/math/`: the reference
+tree error (`row_bound37_112`), the fp64 norm domination (`norm_dominates`),
+the centre rounding (`centre_close`), the fp64 radius chain
+(`radius_dominates`) and the composition (`row_bound`).
 
-- **Next math steps** (to finish the one-row bound):
+- **Proof checklist** (steps 3–4 of the proposal):
   1. ~~`(Q d − 1) ≤ γ_d`~~ — done (`gamma_cor`);
   2. ~~`(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37~~ — done (`closed37`, `row_bound37`);
   3. ~~fp64 accumulator error of the norm fold~~ — done (`fold_close` in `Norm.antt`);
   4. ~~fp64 norm computation dominates the true norms~~ — done (`norm_dominates`: accumulator bounds `acc_low`/`acc_crude`, root bound `root_sq_ge`, rounded sqrt `sqrt_dom`, slack multiply);
   5. ~~radius arithmetic in fp64 and centre rounding~~ — done (`radius_dominates`, `centre_close`);
   6. ~~composition: `|eval t − centre| ≤ radius`~~ — done (`row_bound`);
-  7. the Rattle kernel refinement: show the running code computes these values (the
-     modelling link `eval t` / `dot w x` / `mag t` for the 4-lane FP32 reduction, and
-     the quantization/proxy-dot code).
+  7. ~~the modelling link `eval t` / `dot w x` / `mag t` for the reference FP32
+     reduction~~ — done (`Ref.antt`: `refTree`, `refTree_exact`, `refTree_mag`,
+     `refTree_depth`, `ref_bound`; assembled in `row_certified`);
+  8. the Rattle kernel refinement: show the running code computes these values
+     (the quantization, norm, centre, radius and upper-bound code paths, and the
+     correspondence with the modelled quantities).
 
 Notes (found while wiring the composition):
 - the JS literal `1e-19` is a binary64 slightly **below** 1/10^19; the sharp tree e0

@@ -85,7 +85,9 @@ center as `score`; `incumbentTies` drops the `i < best` tie rule in step 4.
 | adversarial suite (aligned residuals, domain edges, rne ties, extreme codes, duplicate-row ties, fallback boundary, hill-climb bound-ratio search) | `test/adversarial.test.ts` | pass, 0 violations |
 | real-data replay, pythia-14m, 384 positions | `test/model.test.ts` + Replay tab | 0/384 screen ≠ dense, 5 seed errors rescued, mean 1.27 rows rescored — matches the C++ harness |
 | real-data replay, SmolLM2-135M, 384 positions | Replay tab (artifact) | see demo |
-| **machine-checked proof that the running kernel computes valid bounds** | Rattle refinement backend | **proposed, not yet done** |
+| machine-checked row-bound arithmetic (tree error, fp64 norms, centre rounding, fp64 radius chain, reference reduction model, composition `|eval t − center| ≤ R`) | `proof/math/` (AnTT) | **proved** — see `docs/rattle-proof-status.md` |
+| machine-checked selection layer (integer accumulation, certified pick, fallback) | `proof/certhead/` (Rattle) | **proved** |
+| **machine-checked proof that the running kernel computes valid bounds** | Rattle refinement backend | **proposed, not yet done** — the arithmetic and the reference-reduction model are proved; the remaining step is the link from the running quantization/norm/radius code to that model |
 
 ## 8. What is outside the claim
 
