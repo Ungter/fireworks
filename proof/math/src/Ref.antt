@@ -24,7 +24,7 @@ from std.Path use ap, ap₂, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 from native.Nat use le-max_left, le-max_right, max-zero, max-eq_right
 
 from CertHeadMath use dot, sqsum
-from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, plain, node
+from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_boundD, gammaD, plain, node, u, d37_lt
 
 -- list index, 0 past the end
 abbrev pub nthQ : List ℚ → ℕ → ℚ
@@ -358,20 +358,30 @@ dot_absL (a ∷ a1) (b ∷ b1) h =
     ∙ ap (λ z. z + sumn (λ i. abs (nthQ (zipmul a1 b1) i)) (length a1)) e1
     ∙ sumn_shift1 f (length a1)
 
+u_nn : 𝟘 ≤ u
+u_nn = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt
+
+-- the reference FP32 score satisfies the contract's row bound at D = m + 5
 pub ref_bound :
     (w x : List ℚ) (m : ℕ) → length w ≡ nmul 32 m → length x ≡ length w → nle m 32 →
-    close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+    close (gammaD (nadd m 5) * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
           (eval (refTree w x m)) (dot w x)
 ref_bound w x m hw hx hm =
     let t = refTree w x m in
+    let D : ℕ = nadd m 5 in
     let d : depth t ≡ suc (suc (suc (suc (suc m)))) = refTree_depth w x m in
-    let hd : nle (depth t) 37 =
-        let e : nle (suc (suc (suc (suc (suc m))))) 37 = omega hm in
-        subst (λ z. nle z 37) (sym d) e in
-    let b : close (gamma37 * mag t + 1 // (2 ^ 112)) (eval t) (exact t) = row_bound37_112 t hd in
-    let b1 : close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+    let hd : nle (depth t) D =
+        let e : suc (suc (suc (suc (suc m)))) ≡ D = omega in
+        subst (λ z. nle z D) (sym (d ∙ e)) (omega) in
+    let h37 : nle D 37 = omega hm in
+    let hlt : nat D * u < 𝟙 =
+        let nm : nat D ≤ nat 37 = nat_mono D 37 h37 in
+        let mm : nat D * u ≤ nat 37 * u = mul_mono ℚ_algebra (nat D) (nat 37) u (u_nn) nm in
+        lin (d37_lt & mm) (reify atom) unfold follows in tt in
+    let b : close (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) (exact t) = row_boundD t D hd hlt h37 in
+    let b1 : close (gammaD D * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
             (eval t) (exact t) =
-        subst (λ z. close (gamma37 * z + 1 // (2 ^ 112)) (eval t) (exact t))
+        subst (λ z. close (gammaD D * z + 1 // (2 ^ 112)) (eval t) (exact t))
             (refTree_mag w x m hw hx) b in
-    subst (λ z. close (gamma37 * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
+    subst (λ z. close (gammaD D * sumn (λ i. abs (nthQ (zipmul w x) i)) (nmul 32 m) + 1 // (2 ^ 112))
             (eval t) z) (refTree_exact w x m hw hx) b1

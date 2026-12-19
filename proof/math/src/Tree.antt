@@ -708,3 +708,55 @@ row_bound37_112 t hD =
         (tree_error t)
         (≤_trans (bound t) (closed t) (gamma37 * mag t + 1 // (2 ^ 112))
             (bound_le_closed t) (closed37_112 t hD))
+
+-- ---- the D-parameterised row bound (D = d/32 + 5 at the contract)
+
+-- the contract's gamma at depth D: gu/(1 - gu), gu = D * 2^-24
+abbrev pub gammaD : ℕ → ℚ
+gammaD D = (nat D * u) * inv (𝟙 - nat D * u)
+
+e0_tail_37 : (P 37 - 𝟙) * Q 37 * e0 ≤ 1 // (2 ^ 112)
+e0_tail_37 =
+    let q0 : 𝟘 ≤ Q 37 = ≤_trans 𝟘 𝟙 (Q 37) zero-le-one (Q_one 37) in
+    let p1 : P 37 ≤ nat (2 ^ 37) = ≤_of_≡ ℚ_algebra (P 37) (nat (2 ^ 37)) (P_pow 37) in
+    let psub : P 37 - 𝟙 ≤ nat (2 ^ 37) =
+        ≤_trans (P 37 - 𝟙) (P 37) (nat (2 ^ 37)) (sub_le_self (P 37)) p1 in
+    let p0 : 𝟘 ≤ P 37 - 𝟙 = sub_nonneg 𝟙 (P 37) (P_one 37) in
+    let e2 : (P 37 - 𝟙) * Q 37 ≤ nat (2 ^ 37) * nat 2 =
+        mul_le_mul (P 37 - 𝟙) (nat (2 ^ 37)) (Q 37) (nat 2) p0 psub q0 Q37_le_two in
+    let e3 : (P 37 - 𝟙) * Q 37 * e0 ≤ nat (2 ^ 37) * nat 2 * e0 =
+        mul_le_mul ((P 37 - 𝟙) * Q 37) (nat (2 ^ 37) * nat 2) e0 e0
+            (mul_nonneg (P 37 - 𝟙) (Q 37) p0 q0) e2 e0_nonneg (≤_refl ℚ_algebra e0) in
+    ≤_trans ((P 37 - 𝟙) * Q 37 * e0) (nat (2 ^ 37) * nat 2 * e0) (1 // (2 ^ 112)) e3 tiny_112
+
+e0_tail_le : (D : ℕ) → nle D 37 → (P D - 𝟙) * Q D * e0 ≤ 1 // (2 ^ 112)
+e0_tail_le D hD =
+    let pm : P D ≤ P 37 = P_mono D 37 hD in
+    let qm : Q D ≤ Q 37 = Q_mono D 37 hD in
+    let p0 : 𝟘 ≤ P D - 𝟙 = sub_nonneg 𝟙 (P D) (P_one D) in
+    let q0 : 𝟘 ≤ Q D = ≤_trans 𝟘 𝟙 (Q D) zero-le-one (Q_one D) in
+    let psub : P D - 𝟙 ≤ P 37 - 𝟙 = sub_le_sub (P D) (P 37) 𝟙 pm in
+    let m1 : (P D - 𝟙) * Q D ≤ (P 37 - 𝟙) * Q 37 =
+        mul_le_mul (P D - 𝟙) (P 37 - 𝟙) (Q D) (Q 37) p0 psub q0 qm in
+    let m2 : (P D - 𝟙) * Q D * e0 ≤ (P 37 - 𝟙) * Q 37 * e0 =
+        mul_le_mul ((P D - 𝟙) * Q D) ((P 37 - 𝟙) * Q 37) e0 e0
+            (mul_nonneg (P D - 𝟙) (Q D) p0 q0) m1 e0_nonneg (≤_refl ℚ_algebra e0) in
+    ≤_trans ((P D - 𝟙) * Q D * e0) ((P 37 - 𝟙) * Q 37 * e0) (1 // (2 ^ 112)) m2 e0_tail_37
+
+closed_le_D : (t : ETree) (D : ℕ) → nle (depth t) D → nat D * u < 𝟙 → nle D 37 →
+    closed t ≤ gammaD D * mag t + 1 // (2 ^ 112)
+closed_le_D t D hD hlt h37 =
+    let g = closed_le_gamma t D hD hlt in
+    let g2 : gammaD D * mag t + (P D - 𝟙) * Q D * e0 ≤ gammaD D * mag t + 1 // (2 ^ 112) =
+        add_le_add_left (gammaD D * mag t) ((P D - 𝟙) * Q D * e0) (1 // (2 ^ 112)) (e0_tail_le D h37) in
+    ≤_trans (closed t) (gammaD D * mag t + (P D - 𝟙) * Q D * e0)
+        (gammaD D * mag t + 1 // (2 ^ 112)) g g2
+
+-- the row bound at depth D (the contract's gamma)
+pub row_boundD : (t : ETree) (D : ℕ) → nle (depth t) D → nat D * u < 𝟙 → nle D 37 →
+    close (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) (exact t)
+row_boundD t D hD hlt h37 =
+    close_mono (bound t) (gammaD D * mag t + 1 // (2 ^ 112)) (eval t) (exact t)
+        (tree_error t)
+        (≤_trans (bound t) (closed t) (gammaD D * mag t + 1 // (2 ^ 112))
+            (bound_le_closed t) (closed_le_D t D hD hlt h37))
