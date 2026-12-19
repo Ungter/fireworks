@@ -577,7 +577,7 @@ sqrt_dom x hx hx52 =
 
 -- ---- the stored norm dominates the true norm
 
-fl_zero : (f : Format) → fl f 𝟘 ≡ 𝟘
+pub fl_zero : (f : Format) → fl f 𝟘 ≡ 𝟘
 unfolding fl
 fl_zero f =
     let n0 : neg 𝟘 ≡ 𝟘 = lin (ℚ_algebra.add-neg 𝟘) (reify atom) unfold follows in tt in

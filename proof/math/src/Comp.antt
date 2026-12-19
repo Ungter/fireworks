@@ -10,16 +10,19 @@ from reals.Rational.RatLaws use
     //_nonneg, ≤_dec, total, ≤_antisymm, mul-inv, ℚ_algebra
 from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
 from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
-from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-neg
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-neg, abs-mul
 from reals.Solver.RatSolve use fold-//
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from native.List use length
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
+from RattleIeee.Float use Format, binary64
+from RattleFloats.Value use fl, unit_error, underflow_error
+from RattleFloats.Proofs.Rounding use fl_error, fl_nonneg
 from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
 from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37_112, gamma37, d37_lt, u
-from CertHeadMath.Norm use slack
+from CertHeadMath.Norm use slack, fl_zero, u64, e064
 
 -- pointwise difference of two lists
 abbrev pub subv : List ℚ → List ℚ → List ℚ
@@ -77,6 +80,18 @@ len_subv [] [] h = refl
 len_subv [] (b ∷ b1) h = absurd (omega h)
 len_subv (a ∷ a1) [] h = absurd (omega h)
 len_subv (a ∷ a1) (b ∷ b1) h = ap suc (len_subv a1 b1 (omega h))
+
+zero_mul_ring : (x : ℚ) → 𝟘 * x ≡ 𝟘
+zero_mul_ring x = ring (reify atom) (unfold alike in tt)
+
+mul_zero_ring : (x : ℚ) → x * 𝟘 ≡ 𝟘
+mul_zero_ring x = ring (reify atom) (unfold alike in tt)
+
+abs_le_add : (x y : ℚ) → abs x ≤ abs y + abs (x - y)
+abs_le_add x y =
+    abs-≤ ℚ_algebra x (abs y + abs (x - y))
+        (lin (≤-abs ℚ_algebra y & ≤-abs ℚ_algebra (x - y)) (reify atom) unfold follows in tt)
+        (lin (neg-≤-abs ℚ_algebra y & neg-≤-abs ℚ_algebra (x - y)) (reify atom) unfold follows in tt)
 
 abs_tri : (x y z : ℚ) → abs (x - z) ≤ abs (x - y) + abs (y - z)
 abs_tri x y z =
@@ -199,5 +214,150 @@ row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
             (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (2 ^ 112))
             (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (2 ^ 112))
             total grow) hR
+
+-- ---- the fp64 centre rounding
+
+fl_abs_error : (f : Format) (x : ℚ) → abs (fl f x - x) ≤ unit_error f * abs x + underflow_error f
+fl_abs_error f x =
+    let w = fl_error f x in
+    abs-≤ ℚ_algebra (fl f x - x) (unit_error f * abs x + underflow_error f)
+        (lin w.0 (reify atom) unfold follows in tt)
+        (lin w.1 (reify atom) unfold follows in tt)
+
+-- scaling a list
+abbrev pub smul : ℚ → List ℚ → List ℚ
+smul a [] = []
+smul a (x ∷ xs) = (a * x) ∷ smul a xs
+
+dot_smul : (a b : ℚ) (xs ys : List ℚ) → length xs ≡ length ys →
+    dot (smul a xs) (smul b ys) ≡ a * b * dot xs ys
+dot_smul a b [] [] h = ring (reify atom) (unfold alike in tt)
+dot_smul a b [] (y ∷ ys) h = absurd (omega h)
+dot_smul a b (x ∷ xs) [] h = absurd (omega h)
+dot_smul a b (x ∷ xs) (y ∷ ys) h =
+    let ih : dot (smul a xs) (smul b ys) ≡ a * b * dot xs ys = dot_smul a b xs ys (omega h) in
+    ap (λ z. (a * x) * (b * y) + z) ih ∙ ring (reify atom) (unfold alike in tt)
+
+-- center = fl64(proxyDot * fl64(scale_x * scale_w)); the exact quantized dot is
+-- sw * sx * proxyDot. With |proxyDot| an integer (or 0) and both scales fp32
+-- magnitudes (or 0), the centre rounding is within 1e-12 * |center|.
+pub centre_close :
+    (qw qx : List ℚ) (sw sx center : ℚ) →
+    length qw ≡ length qx →
+    center ≡ fl binary64 (dot qw qx * fl binary64 (sx * sw)) →
+    (dot qw qx ≡ 𝟘 ⊎ 𝟙 ≤ abs (dot qw qx)) →
+    abs (dot qw qx) ≤ nat (2 ^ 31) →
+    (sx ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sx) →
+    (sw ≡ 𝟘 ⊎ 1 // (2 ^ 149) ≤ abs sw) →
+    abs (center - dot (smul sw qw) (smul sx qx)) ≤ 1 // (10 ^ 12) * abs center
+centre_close qw qx sw sx center hlen hcenter hP hP31 hsx hsw =
+    let P = dot qw qx in
+    let ex = dot (smul sw qw) (smul sx qx) in
+    let ex_id : ex ≡ P * sx * sw = dot_smul sw sx qw qx hlen ∙ ring (reify atom) (unfold alike in tt) in
+    let zero_case : (center ≡ 𝟘) → (ex ≡ 𝟘) → abs (center - ex) ≤ 1 // (10 ^ 12) * abs center =
+        λ cz ez.
+            let dz : center - ex ≡ 𝟘 = ap (λ z. z - ex) cz ∙ ap (λ z. 𝟘 - z) ez ∙ ring (reify atom) (unfold alike in tt) in
+            let az : abs (center - ex) ≡ 𝟘 = ap abs dz ∙ abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘) in
+            let az2 : abs center ≡ 𝟘 = ap abs cz ∙ abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘) in
+            let rz : 1 // (10 ^ 12) * abs center ≡ 𝟘 = ap (λ z. 1 // (10 ^ 12) * z) az2 ∙ mul_zero_ring _ in
+            subst (λ z. z ≤ 1 // (10 ^ 12) * abs center) (sym az)
+                (subst (λ z. 𝟘 ≤ z) (sym rz) (≤_refl ℚ_algebra 𝟘)) in
+    elim hP [
+    | inl pz ↦
+        let tz : fl binary64 (P * fl binary64 (sx * sw)) ≡ 𝟘 =
+            ap (λ z. fl binary64 (z * fl binary64 (sx * sw))) pz ∙ ap (fl binary64) (zero_mul_ring _) ∙ fl_zero binary64 in
+        let cz : center ≡ 𝟘 = hcenter ∙ tz in
+        let ez : ex ≡ 𝟘 = ex_id ∙ ap (λ z. z * sx * sw) pz ∙ ring (reify atom) (unfold alike in tt) in
+        zero_case cz ez
+    | inr pge ↦
+        elim hsx [
+        | inl sxz ↦
+            let tz : fl binary64 (sx * sw) ≡ 𝟘 = ap (λ z. fl binary64 (z * sw)) sxz ∙ ap (fl binary64) (zero_mul_ring _) ∙ fl_zero binary64 in
+            let cz : center ≡ 𝟘 =
+                hcenter ∙ ap (λ z. fl binary64 (P * z)) tz ∙ ap (fl binary64) (mul_zero_ring _) ∙ fl_zero binary64 in
+            let ez : ex ≡ 𝟘 = ex_id ∙ ap (λ z. P * z * sw) sxz ∙ ring (reify atom) (unfold alike in tt) in
+            zero_case cz ez
+        | inr sxge ↦
+            elim hsw [
+            | inl swz ↦
+                let tz : fl binary64 (sx * sw) ≡ 𝟘 = ap (λ z. fl binary64 (sx * z)) swz ∙ ap (fl binary64) (mul_zero_ring _) ∙ fl_zero binary64 in
+                let cz : center ≡ 𝟘 =
+                    hcenter ∙ ap (λ z. fl binary64 (P * z)) tz ∙ ap (fl binary64) (mul_zero_ring _) ∙ fl_zero binary64 in
+                let ez : ex ≡ 𝟘 = ex_id ∙ ap (λ z. P * sx * z) swz ∙ ring (reify atom) (unfold alike in tt) in
+                zero_case cz ez
+            | inr swge ↦
+                let t : ℚ = fl binary64 (sx * sw) in
+                let absP_nn : 𝟘 ≤ abs P = abs_nonneg ℚ_algebra P in
+                let sx_nn : 𝟘 ≤ abs sx = abs_nonneg ℚ_algebra sx in
+                let sw_nn : 𝟘 ≤ abs sw = abs_nonneg ℚ_algebra sw in
+                let ex_abs : abs ex ≡ abs P * abs sx * abs sw =
+                    ap abs ex_id
+                    ∙ abs-mul ℚ_algebra (P * sx) sw
+                    ∙ ap (λ z. z * abs sw) (abs-mul ℚ_algebra P sx) in
+                let ab_ge : 1 // (2 ^ 149) ≤ abs P * abs sx =
+                    lin ((pge ✕ sx_nn) & sxge) (reify atom) unfold follows in tt in
+                let ab_nn : 𝟘 ≤ abs P * abs sx = mul_nonneg _ _ absP_nn sx_nn in
+                let ex298 : 1 // (2 ^ 298) ≤ abs ex =
+                    let abd_ge : 1 // (2 ^ 298) ≤ abs P * abs sx * abs sw =
+                        lin ((ab_ge ✕ sw_nn) & swge) (reify atom) unfold follows in tt in
+                    subst (λ z. 1 // (2 ^ 298) ≤ z) (sym ex_abs) abd_ge in
+                let e1 : abs (t - sx * sw) ≤ u64 * (abs sx * abs sw) + e064 =
+                    subst (λ z. abs (t - sx * sw) ≤ u64 * z + e064) (abs-mul ℚ_algebra sx sw)
+                        (fl_abs_error binary64 (sx * sw)) in
+                let e2 : abs (center - P * t) ≤ u64 * abs (P * t) + e064 =
+                    subst (λ z. abs (z - P * t) ≤ u64 * abs (P * t) + e064) (sym hcenter)
+                        (fl_abs_error binary64 (P * t)) in
+                let e2' : abs (center - P * t) ≤ u64 * (abs P * abs t) + e064 =
+                    subst (λ z. abs (center - P * t) ≤ u64 * z + e064) (abs-mul ℚ_algebra P t) e2 in
+                -- |P * t - ex| = |P| * |t - sx sw|
+                let exsub : P * t - ex ≡ P * (t - sx * sw) =
+                    ap (λ z. P * t - z) ex_id ∙ ring (reify atom) (unfold alike in tt) in
+                let exabs : abs (P * t - ex) ≡ abs P * abs (t - sx * sw) =
+                    ap abs exsub ∙ abs-mul ℚ_algebra P (t - sx * sw) in
+                -- |t| <= |sx sw| + (u64 |sx sw| + e0)
+                let tle' : abs t ≤ abs sx * abs sw + abs (t - sx * sw) =
+                    subst (λ z. abs t ≤ z + abs (t - sx * sw)) (abs-mul ℚ_algebra sx sw) (abs_le_add t (sx * sw)) in
+                let t_ub : abs t ≤ abs sx * abs sw + (u64 * (abs sx * abs sw) + e064) =
+                    lin (tle' & e1) (reify atom) unfold follows in tt in
+                -- |P * t| <= (|sx sw| + (u64 |sx sw| + e0)) * |P|
+                let B = abs sx * abs sw + (u64 * (abs sx * abs sw) + e064) in
+                let Pt_ub : abs P * abs t ≤ B * abs P =
+                    subst (λ z. z ≤ B * abs P) (sym (mul_comm (abs P) (abs t)))
+                        (mul_mono ℚ_algebra (abs t) B (abs P) absP_nn t_ub) in
+                let e0_nn : 𝟘 ≤ e064 = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+                let u64_le : u64 ≤ 1 // (2 ^ 52) = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+                let tri : abs (center - ex) ≤ abs (center - P * t) + abs (P * t - ex) =
+                    abs_tri center (P * t) ex in
+                -- |P * t - ex| <= |P| * (u64 |sx sw| + e0)
+                let mm1 : abs (t - sx * sw) * abs P ≤ (u64 * (abs sx * abs sw) + e064) * abs P =
+                    mul_mono ℚ_algebra (abs (t - sx * sw)) (u64 * (abs sx * abs sw) + e064) (abs P) absP_nn e1 in
+                let exabs2 : abs (P * t - ex) ≡ abs (t - sx * sw) * abs P =
+                    exabs ∙ mul_comm (abs P) (abs (t - sx * sw)) in
+                let ex_le : abs (P * t - ex) ≤ (u64 * (abs sx * abs sw) + e064) * abs P =
+                    subst (λ z. z ≤ (u64 * (abs sx * abs sw) + e064) * abs P) (sym exabs2) mm1 in
+                -- the error bound in |P| |sx| |sw| form
+                let gap31 : 𝟘 ≤ nat (2 ^ 31) - abs P = lin (hP31) (reify atom) unfold follows in tt in
+                let u64_nn : 𝟘 ≤ u64 = lin (u64_le) (reify atom) unfold follows in tt in
+                let gapu : 𝟘 ≤ u64 - u64 * u64 = lin (u64_le & u64_nn) (reify atom) unfold follows in tt in
+                let psq_nn : 𝟘 ≤ abs P * abs sx * abs sw = mul_nonneg _ _ ab_nn sw_nn in
+                let err1' : abs (center - ex) ≤ nat 3 * u64 * (abs P * abs sx * abs sw) + 1 // (2 ^ 1030) =
+                    lin (tri & e2' & Pt_ub & ex_le & (u64_nn ✕ Pt_ub) & (gap31 ✕ e0_nn) & (gapu ✕ psq_nn)
+                          & absP_nn & sx_nn & sw_nn & e0_nn & u64_le & hP31)
+                        (reify atom) unfold follows in tt in
+                let err1 : abs (center - ex) ≤ nat 3 * u64 * abs ex + 1 // (2 ^ 1030) =
+                    subst (λ z. abs (center - ex) ≤ nat 3 * u64 * z + 1 // (2 ^ 1030)) (sym ex_abs) err1' in
+                -- |center| >= |ex| / 2
+                let c_low : abs ex * (1 // 2) ≤ abs center =
+                    let exeq : center + (ex - center) ≡ ex = ring (reify atom) (unfold alike in tt) in
+                    let ad : abs ex ≤ abs center + abs (ex - center) =
+                        subst (λ z. abs z ≤ abs center + abs (ex - center)) exeq
+                            (abs-add ℚ_algebra center (ex - center)) in
+                    let negeq : ex - center ≡ neg (center - ex) = ring (reify atom) (unfold alike in tt) in
+                    let abseq : abs (ex - center) ≡ abs (center - ex) =
+                        ap abs negeq ∙ abs-neg ℚ_algebra (center - ex) in
+                    let exadd : abs ex ≤ abs center + abs (center - ex) =
+                        subst (λ z. abs ex ≤ abs center + z) abseq ad in
+                    lin (exadd & err1 & ex298 & u64_le & e0_nn) (reify atom) unfold follows in tt in
+                lin (err1 & c_low & ex298 & u64_le & e0_nn) (reify atom) unfold follows in tt ] ] ]
 
 
