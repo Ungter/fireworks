@@ -27,8 +27,9 @@ admitted, 0 rejected, 0 holes.
 | root bound | `proof/math/src/Norm.antt` | `root_sq_ge`: `x − 2^-2240 ≤ root x·root x` for `0 ≤ x ≤ 2^52` |
 | rounded sqrt | `proof/math/src/Norm.antt` | `sqrt_dom`: `x·(1 − 2^-52) − 2^-1040 ≤ (fl64(root_to_round x))²` for `2^-299 ≤ x ≤ 2^52` |
 | **stored norm dominates** | `proof/math/src/Norm.antt` | `norm_dominates`: `sqsum xs ≤ normVal xs·normVal xs` for any `VecOk` list of length ≤ 1024 — the fp64 squares → sequential sum → correctly rounded sqrt → ×slack chain, all rounding included |
+| **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·slack + 1e-19 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
 
-`antt check src`: 99 declarations admitted in `Tree.antt`, 59 in `Norm.antt`, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 100, Norm 59, Comp 10 declarations admitted, 0 rejected, 0 holes.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -71,7 +72,16 @@ arithmetic still to be formalized.
   4. ~~fp64 norm computation dominates the true norms~~ — done (`norm_dominates`: accumulator bounds `acc_low`/`acc_crude`, root bound `root_sq_ge`, rounded sqrt `sqrt_dom`, slack multiply);
   5. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
      and centre rounding ≤ 1e-12·|centre|;
-  6. composition: `|eval t − centre| ≤ radius`.
+  6. ~~composition: `|eval t − centre| ≤ radius`~~ — done (`row_bound` in `Comp.antt`, conditional on the radius/centre fp64 rounding bounds of step 5).
+
+Notes for step 5 (found while wiring the composition):
+- the JS literal `1e-19` is a binary64 slightly **below** 1/10^19; the sharp tree e0
+  term is `2^-112` (`row_bound37_112`), so `TINY = fl64(1e-19) ≥ 2^-112` holds with
+  room to spare — the composition uses the `2^-112` form.
+- the JS literal `1.0000000001` is the double `1 + 1.0000000827e-10`; with ~8 fp64
+  roundings on the radius chain the guaranteed factor is `1 + 2^-35` (still ≥ 1), so
+  the radius lemma should target `bracket·(1 + 2^-35) + 2^-112 ≤ R` (the composition
+  only needs slack ≥ 1).
 
 ## How to resume
 
