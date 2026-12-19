@@ -112,6 +112,11 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   width 2,048, v = 128,000): **384 positions, 0 decision mismatches, 0 bound violations,
   4 seed errors rescued, mean 4.31 rows rescored, 0 fallbacks, worst bound use 12.6%**
   (`cache/lfm3/replay.bits6.json`).
+- **Head-step timing** (`tools/lfm3_bench.py`, C++ oracle, same process, 96 positions × 3
+  alternating rounds, audit off): dense BF16 scan **30.0 ms/position**, INT6 screen
+  **16.2 ms/position — 1.86×** on this x86-64 box (mean 2.98 rows rescored of 128,000).
+  Head step only, not end-to-end; the oracle stores the proxy codes as unpacked int8
+  (262 MB) rather than packed INT6 (196.6 MB), so a packed proxy would cut its reads further.
 - **Proofs at v2**: AnTT `proof/math` re-checked cold at width ≤ 2,048 and D ≤ 69 — 289
   declarations admitted, 0 rejected (norm domination for 2,048 entries, `sqsum ≤ 2^51`,
   `acc ≤ 2^53`, `normVal ≤ 2^31`, `row_boundD69` with tail 2^-80); Rattle `proxy_dot6`
