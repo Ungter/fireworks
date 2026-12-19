@@ -27,9 +27,11 @@ admitted, 0 rejected, 0 holes.
 | root bound | `proof/math/src/Norm.antt` | `root_sq_ge`: `x − 2^-2240 ≤ root x·root x` for `0 ≤ x ≤ 2^52` |
 | rounded sqrt | `proof/math/src/Norm.antt` | `sqrt_dom`: `x·(1 − 2^-52) − 2^-1040 ≤ (fl64(root_to_round x))²` for `2^-299 ≤ x ≤ 2^52` |
 | **stored norm dominates** | `proof/math/src/Norm.antt` | `norm_dominates`: `sqsum xs ≤ normVal xs·normVal xs` for any `VecOk` list of length ≤ 1024 — the fp64 squares → sequential sum → correctly rounded sqrt → ×slack chain, all rounding included |
-| **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·slack + 1e-19 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
+| **the composition** | `proof/math/src/Comp.antt` | `row_bound`: given the reference tree error, the five norm bounds, the centre rounding (`\|center − dot wq xq\| ≤ 1e-12·\|center\|`) and the radius bound (`bracket·(1+2^-35) + 2^-112 ≤ R`), then `\|eval t − center\| ≤ R` — the full triangle chain with `abs_dot_le` (Cauchy–Schwarz) for both quantization residuals |
+| **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
+| **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-112 ≤ R` |
 
-`antt check src`: Lib 18, Tree 100, Norm 59, Comp 10 declarations admitted, 0 rejected, 0 holes.
+`antt check src`: Lib 18, Tree 104, Norm 59, Comp 28 declarations admitted, 0 rejected, 0 holes.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler
 
@@ -70,18 +72,19 @@ arithmetic still to be formalized.
   2. ~~`(P d − 1)·Q d·e0 ≤ tiny = 1e-19` for depth ≤ 37~~ — done (`closed37`, `row_bound37`);
   3. ~~fp64 accumulator error of the norm fold~~ — done (`fold_close` in `Norm.antt`);
   4. ~~fp64 norm computation dominates the true norms~~ — done (`norm_dominates`: accumulator bounds `acc_low`/`acc_crude`, root bound `root_sq_ge`, rounded sqrt `sqrt_dom`, slack multiply);
-  5. radius arithmetic in fp64 (all terms non-negative; relative error ≤ 12·2^-53)
-     and centre rounding ≤ 1e-12·|centre|;
-  6. ~~composition: `|eval t − centre| ≤ radius`~~ — done (`row_bound` in `Comp.antt`, conditional on the radius/centre fp64 rounding bounds of step 5).
+  5. ~~radius arithmetic in fp64 and centre rounding~~ — done (`radius_dominates`, `centre_close`);
+  6. ~~composition: `|eval t − centre| ≤ radius`~~ — done (`row_bound`);
+  7. the Rattle kernel refinement: show the running code computes these values (the
+     modelling link `eval t` / `dot w x` / `mag t` for the 4-lane FP32 reduction, and
+     the quantization/proxy-dot code).
 
-Notes for step 5 (found while wiring the composition):
+Notes (found while wiring the composition):
 - the JS literal `1e-19` is a binary64 slightly **below** 1/10^19; the sharp tree e0
   term is `2^-112` (`row_bound37_112`), so `TINY = fl64(1e-19) ≥ 2^-112` holds with
   room to spare — the composition uses the `2^-112` form.
-- the JS literal `1.0000000001` is the double `1 + 1.0000000827e-10`; with ~8 fp64
+- the JS literal `1.0000000001` is the double `1 + 1.0000000827e-10`; with the fp64
   roundings on the radius chain the guaranteed factor is `1 + 2^-35` (still ≥ 1), so
-  the radius lemma should target `bracket·(1 + 2^-35) + 2^-112 ≤ R` (the composition
-  only needs slack ≥ 1).
+  `row_bound` and `radius_dominates` use `(1 + 2^-35)`.
 
 ## How to resume
 
