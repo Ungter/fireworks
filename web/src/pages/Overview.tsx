@@ -89,8 +89,9 @@ Speed up greedy decoding without changing the winning token. Our edge target is 
             replayed through the C++ oracle with 0 decision errors and 0 bound violations (4 seed errors
             rescued, mean 4.31 rows rescored). The tied Q6_K head of the official Q4_K_M GGUF was screened
             against a NumPy emulation of llama.cpp’s Q6_K×Q8_K kernel on the same vectors (certificate
-            computed on the Q8_K-reconstructed input): 0 violations, 0 mismatches — measured, not proved;
-            see <a href="/docs/certified-greedy-report.md">the report</a>.
+            computed on the Q8_K-reconstructed input): 0 violations, 0 mismatches. A patch on pinned
+            llama.cpp screens that head in place: 16 prompts × 24 steps gave 384/384 tokens identical to
+            stock llama.cpp — measured, not proved; see <a href="/docs/certified-greedy-report.md">the report</a>.
         </p>
       </div>
 

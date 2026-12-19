@@ -150,8 +150,21 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   HF FP32-body/BF16-head tokens at 261/384 positions (different body, different trajectory —
   not a screening error). The row bound proved in `proof/math` is for the contract FP32
   reference scorer; the Q6_K/Q8_K kernel bounds (Q8_K activation quantization, Q6_K
-  dequantization, block scales, native accumulation) are measured here, not proved, and
-  screening is not integrated into llama.cpp.
+  dequantization, block scales, native accumulation) are measured here, not proved.
+- **llama.cpp integration** (`tools/llama_patch/`, `tools/apply_llama_patch.py`,
+  `tools/gguf_screen_llama.py`): the pinned llama.cpp checkout (`e922afc6`) patched so that
+  with `CERTHEAD_SCREEN=1` the LFM3 graph replaces the tied-head matmul
+  (`build_lora_mm(model.output, cur)`) with a `ggml_custom_4d` op: INT6 proxy and norms built
+  once from the unchanged Q6_K tensor, certificate on the Q8_K-reconstructed input, seed and
+  survivors rescored with llama.cpp's own `ggml_vec_dot_q6_K_q8_K`, full-scan fallback at
+  v/8, logits row = the chosen token's kernel score with −inf elsewhere. Stock llama.cpp
+  (env unset) is unchanged. Same GGUF, 16 prompts × 24 steps, both modes: **384/384 tokens
+  identical**, every prompt's step-0 logits row has one finite entry whose score equals the
+  dense run's logit; wall time 677.9 s dense vs 645.0 s screened (0.566 vs 0.595 tokens/s,
+  +5.1% — one run each, not alternating pairs; the body dominates). With `CERTHEAD_AUDIT=1`
+  the patched build checks the interval against the kernel score of every row per decoded
+  token (`tools/gguf_audit_llama.py`, 4 prompts × 24 steps = 100 decoded positions):
+  **0 violations**, worst bound use 12.8%, mean 3.43 survivors, 0 fallbacks, 2 seed changes.
 
 ## What is not claimed
 
@@ -170,11 +183,12 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
 - 896 positions, one machine, three small models, batch 1, CPU only. No GPU,
   batch, or training claims.
 - The LFM3-1.7B baseline runs an **FP32 body** with the tied BF16 head, not the packed INT4
-  body; its 384-position replay is a measurement, not a proof. The GGUF screen is a NumPy
-  emulation of llama.cpp's Q6_K×Q8_K functions on those saved vectors — not integrated into
-  llama.cpp, and the kernel bounds (Q8_K quantization, Q6_K dequantization, block scales,
-  native accumulation) are measured, not proved. No end-to-end throughput, energy or peak
-  RAM claims on the GGUF path.
+  body; its 384-position replay is a measurement, not a proof. The standalone GGUF screen is a
+  NumPy emulation of llama.cpp's Q6_K×Q8_K functions on those saved vectors; the llama.cpp
+  integration is a patch on the pinned checkout (`tools/llama_patch/`), not upstream. The
+  kernel bounds (Q8_K quantization, Q6_K dequantization, block scales, native accumulation)
+  are measured, not proved. The wall-time comparison is one run per mode, not alternating
+  paired trials; no energy or peak RAM claims.
 
 ## Reproduction
 

@@ -45,16 +45,20 @@ The BF16 FMA model and symmetric INT6 limits above do not establish Q6_K parity.
 - Audit every row on saved vectors, then compare token sequences and throughput on the same
   file with screening off and on. Report these results separately from BF16.
 
-Measured so far (not proved, not integrated into llama.cpp): `tools/gguf_q6k.py` reads the
-tied `token_embd.weight` (Q6_K, 128,000 × 2,048, 8 blocks of 256 per row, 210 B/block,
-215.0 MB) from the official GGUF and dequantizes it with `dequantize_row_q6_K`;
-`tools/gguf_screen.py` screens the Q6_K head against a NumPy emulation of the pinned
-llama.cpp Q6_K×Q8_K functions (native cross-check 8/8 argmax). The certificate must be
-computed on the Q8_K-reconstructed input x̂ = d·[b]·qs, not on x: `tools/gguf_red_test.py`
-keeps a crafted valid x where an x-based radius leaves the dense ID outside its interval and
-the screen picks wrong. With the x̂-based certificate: 384 saved vectors, 0 violations,
-0 mismatches (simulated shortlist). The kernel bounds (Q8_K activation quantization, Q6_K
-dequantization, block scales, native accumulation) remain open.
+Measured so far (not proved): `tools/gguf_q6k.py` reads the tied `token_embd.weight` (Q6_K,
+128,000 × 2,048, 8 blocks of 256 per row, 210 B/block, 215.0 MB) from the official GGUF and
+dequantizes it with `dequantize_row_q6_K`; `tools/gguf_screen.py` screens the Q6_K head
+against a NumPy emulation of the pinned llama.cpp Q6_K×Q8_K functions (native cross-check
+8/8 argmax). The certificate must be computed on the Q8_K-reconstructed input x̂ = d·[b]·qs,
+not on x: `tools/gguf_red_test.py` keeps a crafted valid x where an x-based radius leaves the
+dense ID outside its interval and the screen picks wrong. With the x̂-based certificate: 384
+saved vectors, 0 violations, 0 mismatches (simulated shortlist). The pinned llama.cpp
+checkout (`e922afc6`) is patched (`tools/llama_patch/`, `CERTHEAD_SCREEN=1`) to screen the
+tied Q6_K head inside the LFM3 output head and rescore survivors with its own
+`ggml_vec_dot_q6_K_q8_K`: 16 prompts × 24 steps → 384/384 tokens identical to stock
+llama.cpp, 100 audited positions with 0 bound violations, worst use 12.8%, 0 fallbacks.
+The kernel bounds (Q8_K activation quantization, Q6_K dequantization, block scales, native
+accumulation) and the running-kernel refinement remain open.
 
 ## Machine-checked so far (AnTT, standalone project `proof/math/`)
 
