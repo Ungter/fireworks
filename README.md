@@ -1,8 +1,9 @@
 # fireworkswaves · CertHead
 
-Buildathon repo for **CertHead** — faster greedy decoding that never changes the winning
-token. An INT8 copy of the output layer screens every vocabulary row; only rows whose
-certified upper bound can still beat the reference winner are rescored at full precision.
+**CertHead** aims to speed up greedy decoding without changing the winning token.
+Our [edge target](docs/proposal-04-certhead.md) is **LiquidAI/LFM3-1.7B** with a packed
+INT4 body, a tied BF16 output head and a packed INT6 proxy. The current prototype
+uses INT8 on smaller models; it does not yet run LFM3.
 
 | | |
 |---|---|
@@ -59,12 +60,14 @@ npm run build
 
 | | |
 |---|---|
-| C++ prototype, 3 models, 896 positions | done — 0 decision errors (`experiments/certhead-results.json`) |
+| [LFM3-1.7B edge target](docs/rattle-proof-status.md) | planned — extend the kernel and proofs from width 1,024 to 2,048, then benchmark packed INT6 against the dense BF16 head |
+| [Roadmap step 6: llama.cpp / GGUF](docs/proposal-04-certhead.md#roadmap-and-benchmarks) | planned — screen the official Q4_K_M file’s tied Q6_K head directly and compare greedy IDs and throughput against stock llama.cpp on the same file |
+| C++ INT8 prototype, 3 models, 896 positions | done — 0 decision errors (`experiments/certhead-results.json`) |
 | TS port of head + GPT-NeoX body + tokenizer | done — matches C++ harness stats and torch tokens on all 384 pythia positions |
 | Web demo | done — runs fully client-side |
 | Machine-checked bound proof (AnTT, `proof/math/`) | 278 declarations admitted, 0 rejected: row-bound arithmetic at γ(m+5), FMA reference model, `row_certified` — conditional on the open model links in `docs/rattle-proof-status.md` |
 | Machine-checked selection layer (Rattle, `proof/certhead/`) | done — integer accumulation, certified pick, fallback |
-| Rattle refinement of the running bound code | proposed, not yet demonstrated (the remaining proof step) |
+| Rattle refinement of the running bound code | open — the running kernel has not been proved to compute the modelled bounds |
 
 To re-check both proofs on a fresh Linux/WSL machine without the 4–6 h Rattle bootstrap:
 `proof/reproduce.sh` (pinned Rattle checkout + prebuilt `antt`/`rattle` from the

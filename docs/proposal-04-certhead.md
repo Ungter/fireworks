@@ -2,37 +2,37 @@
 
 **Draft proposal 04 · Fireworks Ultra-fast Buildathon · Indie track**
 
-**Pitch:** Speed up greedy decoding on edge CPUs without changing which token the model chooses. Use an INT8 copy of the output layer to rule out losing tokens, then prove in Rattle that the remaining work gives the same answer as the dense CPU scorer.
+**Pitch:** Speed up greedy decoding for **LiquidAI/LFM3-1.7B** on x86-64 Linux edge CPUs without changing the winning token. Prove the screening rule against a BF16 head, then integrate it with llama.cpp and certify decisions against the head already stored in a GGUF file.
 
-**Status:** The C++ prototype matched the reference at all 896 tested positions on a desktop CPU. [Parts of the math are machine-checked](rattle-proof-status.md). The proof for the running kernel, performance with a packed INT4 body and energy savings on edge hardware remain unverified.
+**Status:** LFM3 is the target, not a benchmark result. The current INT8 prototype matched the dense scorer at 896 desktop positions on three smaller models. [The current proofs](rattle-proof-status.md) stop at width 1,024. Width 2,048, packed INT6 screening, native GGUF support and the running-kernel proof are open. We have not measured edge throughput or energy savings.
 
-## Why edge inference?
+## Why LFM3 on the edge?
 
-A developer ships an offline coding assistant on a laptop. It handles one request at a time and must reproduce saved greedy completions after a runtime update. The developer can spare some RAM, but reading the entire output layer for every token costs time and battery power.
+An offline assistant on a laptop handles one request at a time. It needs to reproduce saved greedy completions after a runtime update. Reading the entire vocabulary matrix for every token can be expensive, especially when the rest of the model uses lower-precision weights.
 
-Start with **x86-64 Linux laptops, mini PCs and edge gateways** running compact models with large vocabularies. Quantizing the transformer reduces the weight data read per step. If the output layer stays at higher precision, it can account for a larger share of that traffic. That share matters more than total parameter count.
+LFM3 mixes short convolutions with sliding-window and global attention. CertHead only needs the final hidden vector and the [bias-free linear output layer](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/modeling_lfm3.py). It does not need to change the layers that produced that vector.
 
-For **SmolLM2-135M**, a full scan of the 49,152 × 576 BF16 head reads 56.6 MB of weights. An INT8 scan reads 28.3 MB before metadata and rescoring. The original weights stay resident, so the prototype needs **about 30 MB of extra RAM**. This trade is for devices limited by memory bandwidth, not devices where the model barely fits.
+The [LFM3-1.7B configuration](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/f72dfe953f534820b0cbbbff63b003fd2d43ced5/config.json) ties the output head to the input embeddings. A full scan of its **128,000 × 2,048** BF16 matrix reads **524.3 MB** of weights. A tightly packed INT6 proxy would read **196.6 MB** before metadata and rescoring. The original matrix stays resident, so the proxy costs at least that much extra RAM. These are calculated sizes, not measured traffic or speedups.
 
 ## What stays exact?
 
-Both paths use the **same packed INT4 transformer linear weights, embeddings and cache policy**. Only the final token selection changes:
+Compare each screened path with its **own dense scorer**. Within each pair, keep the body, embeddings, tokenizer, cache policy and inputs identical. Use greedy decoding without sampling, repetition penalties or other logit adjustments.
 
-- **Baseline:** Score every row of the BF16 output head with the specified FP32 reduction and choose the lowest token ID among tied winners.
-- **CertHead:** Screen with INT8, then use that same BF16 head and FP32 reduction for every row that could win.
+- **BF16 reference:** Use packed INT4 body linear weights and the tied BF16 embedding/head matrix. Compare a full scan with INT6 screening and BF16 rescoring. Both use the specified FP32 reduction and choose the lowest token ID on ties.
+- **Native GGUF:** Use the same [official LFM3-1.7B Q4_K_M file](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-Q4_K_M.gguf) with screening off and on. Its output is tied to the Q6_K `token_embd.weight` tensor (215.0 MB), not a BF16 matrix. The reference is the full vocabulary scan in a pinned llama.cpp CPU build. A row-wise INT6 proxy and a Q6_K block are different representations.
 
-The goal is **no additional token changes from accelerating the head**. CertHead cannot recover accuracy lost when quantizing the body. In a separate replay, simulating 4-bit body weights changed 362 of 896 decisions even with the untouched head. That replay did not measure packed INT4 performance.
+The goal is **no additional token changes from accelerating the head**, not agreement between different checkpoints or quantizations. In a separate replay on the three earlier models, simulating 4-bit body weights changed 362 of 896 decisions even with the untouched head. That replay did not measure packed INT4 performance.
 
-## How it works
+## How the BF16 reference path works
 
-1. Keep the original head. Build an INT8 copy and record how much each row changed.
-2. Score every row cheaply. Compute an upper bound on its reference score, including quantization and rounding error.
+1. Keep the tied BF16 weights. Build a packed INT6 proxy with symmetric codes from −31 to 31. Store each row’s scale and norms, including the norm of its reconstruction error.
+2. Quantize the final hidden vector to INT16 codes from −16,383 to 16,383. Compute an integer dot product per row and an upper bound on the dense score, including quantization and rounding error.
 3. Rescore the apparent winner at original precision. Discard a competitor only if its upper bound is **strictly below** that score. Keep possible ties.
 4. Rescore the survivors and apply the reference tie rule. If more than one eighth of the vocabulary survives, run the dense scorer instead.
 
-**Why start with INT8?** SmolLM2 needed only 2.54 rows rescored on average with INT8. A 4-bit *head proxy* forced dense fallback at all 384 positions. A packed INT6 proxy is a follow-up: it could cut proxy weight bytes by 25% versus INT8, but unpacking and extra rescoring could erase the gain. It would need its own validated bounds.
+**Why INT6?** At width 2,048, INT8 weights with the current activation range can produce a sum of `2,048 × 127 × 16,383 = 4,261,152,768`, beyond signed INT32. INT6 limits the absolute sum to `2,048 × 31 × 16,383 = 1,040,123,904`, which fits. It also cuts proxy weight bytes by 25% versus INT8. Going lower can erase the gain: an INT4 head proxy forced dense fallback at all 384 SmolLM2 positions. We still need to measure INT6 unpacking, rescoring and fallback on LFM3.
 
-## Evidence so far: desktop CPU, FP32 body
+## Earlier evidence: INT8 proxy, desktop CPU, FP32 body
 
 | Model | INT8 alone: wrong winners | After rescoring | Head speedup | Full-loop throughput gain |
 |---|---:|---:|---:|---:|
@@ -46,25 +46,28 @@ Intel Core i7-13700K, one thread, batch one, 16 prompts per model, against our p
 
 [Mausberg’s GPU implementation](https://github.com/SamMausberg/verified-progress) already screens INT8 rows. [LeanSonic](https://github.com/tjm8874/LeanSonic/pull/327) already proves selection rules given valid bounds. Our goal is to prove that the **running CPU kernel computes valid bounds**, then measure whether that helps on a power-constrained device.
 
-For every supported hidden vector and packed head, the emitted ID must match the [specified dense scorer](contract.md), including ties. Rattle’s [verified backend](https://github.com/anthropics/rattle/tree/main/rattle/compiler/backend/refinement) targets a modeled x86-64 Linux executable. The transformer, sampling, training and parity with arbitrary engines are outside the claim. ARM phones and GPUs would need separate implementations and verification.
+For every supported hidden vector and packed head, the emitted ID must match the specified dense scorer, including ties. The [frozen v1 contract](contract.md) describes the smaller prototype; the LFM3 extension must preserve its FP32 FMA order and tie rule. Rattle’s [verified backend](https://github.com/anthropics/rattle/tree/main/rattle/compiler/backend/refinement) targets a modeled x86-64 Linux executable. The model body, sampling, training and parity with arbitrary engines are outside the claim. ARM phones and GPUs would need separate implementations and verification.
 
-## Build and benchmark plan
+## Roadmap and benchmarks
 
-1. **Establish the edge baseline.** [Reproduce the desktop results](certified-greedy-report.md#reproduction), then run SmolLM2-135M and Qwen2.5-0.5B with a genuinely packed INT4 body and BF16 head on an x86-64 Linux edge device. Save dense token IDs and hidden vectors. Reserve held-out prompts.
-2. **Fix the comparison.** Use identical body weights, inputs, cache settings and thread counts. Preserve shared embedding weights where tied. Enforce the FP32 reduction order, input domain and lowest-ID tie rule. Use the [C++ scorer](../experiments/certhead.cpp) as a test oracle, not trusted proof code.
-3. **Prove the row bound.** Show that integer accumulation cannot overflow and the computed upper bound covers the reference FP32 score, including scale, norm and rounding errors. If this requires assuming the bound is valid, narrow the arithmetic first.
-4. **Prove selection and fallback.** Validate proxy metadata, extend the row result to the whole scan and prove the optimized implementation matches the specification. Include [misleading candidates and all-zero input](../experiments/certhead.py#L63).
+1. **Establish the LFM3 baseline.** Pin the LFM3-1.7B text checkpoint and run the packed INT4 body with its tied BF16 head on an x86-64 Linux edge device. Save final hidden vectors and dense token IDs. Reserve held-out prompts. Keep the [desktop runs](certified-greedy-report.md#reproduction) as regression checks.
+2. **Extend the contract.** Specify width 2,048, INT6 packing and decoding, and the 64-block FP32 reduction. Match inputs, body weights, cache settings and thread counts. Extend the [C++ scorer](../experiments/certhead.cpp) for replay as a test oracle, not trusted proof code.
+3. **Prove the row bound.** Check INT32 accumulation, width-2,048 norms and the depth-69 FMA error bound. Prove that the running kernel computes valid upper bounds, including scale, norm and rounding errors.
+4. **Connect selection and fallback.** Validate packed codes and metadata, connect floating-point comparisons to the proved selection rule and prove the complete scan matches the dense scorer. Include extreme codes, ties, [misleading candidates and all-zero input](../experiments/certhead.py#L63).
 5. **Connect real generation.** Keep the head loaded in a standalone Rattle process. Send one hidden vector per step and return one ID. Keep foreign code outside the verified executable. Support dense and screened modes in the same runner.
-6. **Measure on device.** Alternate paired runs at batch one against a tuned dense baseline. Match power settings and prompt and generation lengths. Include prompt processing, process communication and fallback. Report the four metrics below, plus startup cost, latency, rows rescored and fallback rate.
-7. **Record the demo.** Show an INT8-only mistake, the exact rescore that corrects it and both paths generating the same sequence on device. Display the performance and memory trade-off alongside token agreement.
+6. **Integrate certified Q6_K screening into llama.cpp.** Load the official GGUF unchanged. Read the tied head directly, validate its block layout and derive bounds for the pinned CPU kernel’s activation quantization and dot products. Rescore survivors with that same kernel; use its full scan for fallback. Do not substitute a BF16 head or require model conversion. Check every bound and greedy ID against stock llama.cpp on saved vectors and held-out prompts.
+7. **Measure on device.** Run paired batch-one trials for both paths, including stock llama.cpp versus screening on the same GGUF. Match power settings, threads, prompts and generation lengths. Include prompt processing, communication and fallback. Report the metrics below separately for each pair, plus startup cost, latency, rows rescored and fallback rate.
+8. **Record the demo.** Show stock and screened llama.cpp generating the same sequence from the same file. Show a proxy mistake corrected by rescoring, labeling any constructed example. Display the performance and memory trade-off alongside token agreement.
+
+**Multimodal check:** Replay transcription and visual Q&A prompts on [LFM3-Omni-2B](https://docs.liquid.ai/lfm/models/lfm3-omni-2b) with greedy text output. Compare against Omni’s own dense text head. The audio and vision encoders and sampled speech output are outside the certificate.
 
 | Success metric | What to report for both paths |
 |---|---|
-| Greedy token agreement | Mismatches and first differing ID, if any, against the same INT4-body baseline |
+| Greedy token agreement | Mismatches and first differing ID, if any, against the matching dense scorer for each path |
 | Throughput | End-to-end generated tokens per second and variation across paired runs |
 | Energy | Joules per generated token over the same interval; identify the meter and distinguish CPU-package from whole-device energy |
 | Peak RAM | Peak memory across the body and head processes, including retained weights, proxy and metadata, without double-counting shared pages |
 
-**Nexus contribution:** Use a Nexus-connected coding agent during steps 3–4 to implement the arithmetic against the frozen contract and generate adversarial cases. Preserve a genuine failure, the fix and the passing rerun. Credit prior work and retain the redacted usage evidence required by the [buildathon rules](https://ultra-fast-buildathon.fireworks.ai/rules).
+**Nexus contribution:** Use a Nexus-connected coding agent during steps 3–4 to implement the arithmetic against the extended contract and generate adversarial cases. Preserve a genuine failure, the fix and the passing rerun. Credit prior work and retain the redacted usage evidence required by the [buildathon rules](https://ultra-fast-buildathon.fireworks.ai/rules).
 
-**Ship as a verified edge accelerator only if** the numerical proof checks without assuming its conclusion, every tested ID matches and end-to-end throughput improves by at least 5% on both target models within the device’s RAM budget. Claim energy savings only if measured joules per token decrease. If only the proof succeeds, present a verified reference implementation. If only the benchmark succeeds, present a tested prototype, not a guarantee.
+**Ship a path as a verified edge accelerator only if** its numerical proof checks without assuming its conclusion, every tested ID matches and end-to-end throughput improves by at least 5% on LFM3-1.7B within the device’s RAM budget. For GGUF, measure that gain against stock llama.cpp on the same file, not the BF16 baseline. Claim energy savings only if measured joules per token decrease. If only the proof succeeds, present a verified reference implementation. If only the benchmark succeeds, present a tested prototype, not a guarantee.

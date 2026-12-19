@@ -6,6 +6,39 @@ checker that Rattle uses). What is *not* machine-checked is the link from the
 running code to the model — see "Open model links" below; `row_certified` is
 conditional on those links.
 
+## Target: LFM3-1.7B (not yet covered)
+
+The [proposal](proposal-04-certhead.md) targets greedy text decoding with a packed INT4 body,
+a tied BF16 embedding/output matrix and a packed INT6 screen. The [current contract](contract.md)
+and the checks below still cover the earlier width-1,024 limit. **No LFM3 result is claimed.**
+
+Before the proofs apply to the 128,000 × 2,048 LFM3 head:
+
+- **Integer dot:** prove packed INT6 decoding and code limits, then extend `proxy_dot` to
+  `d = 2048` with weight limit 31 and activation limit 16,383. The worst absolute partial sum
+  is 1,040,123,904. Simply raising the width cap with limit 127 would overflow signed INT32
+  in the worst case.
+- **Reference score:** extend `ref_bound` and `row_certified` from 32 to 64 blocks, so
+  `D = d/32 + 5` rises from 37 to 69. Re-establish the additive rounding bound and carry it
+  through the radius proof; the current `2^-112` estimate uses `D ≤ 37`.
+- **Norms and selection:** recheck the 2,048-entry fold, reconstructed values and residuals
+  against `VecOk`. Validate packed metadata, prove the rounded upper bound and connect
+  floating-point comparisons to `certified_pick`. The [open model links](#open-model-links-what-row_certified-is-conditional-on)
+  below still apply to the existing prototype.
+
+### Roadmap step 6: native GGUF screening (open)
+
+The [roadmap](proposal-04-certhead.md#roadmap-and-benchmarks) requires a separate proof for
+the Q6_K head in Liquid AI’s LFM3-1.7B Q4_K_M GGUF. The file has no separate `output.weight`;
+[llama.cpp uses the tied embedding](https://github.com/ggml-org/llama.cpp/blob/master/src/models/lfm3.cpp).
+The BF16 FMA model and symmetric INT6 limits above do not establish Q6_K parity.
+
+- Pin the GGUF and llama.cpp CPU build. Validate the tied tensor, block decoding and scales.
+- Bound the actual scorer, including activation conversion, accumulation and reduction order.
+  Show that rescoring, ties and fallback reproduce the stock greedy decision.
+- Audit every row on saved vectors, then compare token sequences and throughput on the same
+  file with screening off and on. Report these results separately from BF16.
+
 ## Machine-checked so far (AnTT, standalone project `proof/math/`)
 
 Run: `antt check src` from a copy of `proof/math/` at `rattle/examples/certhead-math/`
@@ -72,7 +105,7 @@ are not machine-checked yet (raised in review of commit `5930668`, all still ope
    Also: `fromPacked` trusts the stored norms/codes, and `tools/extract.py` computes the
    artifact norms with `einsum` (not the modelled sequential fp64 fold), so the shipped
    artifact norms are not the modelled computation.
-6. **Kernel refinement (step 8)** — the running quantization / norm / centre / radius /
+6. **Kernel refinement (proof checklist item 8)** — the running quantization / norm / centre / radius /
    upper-bound code paths are not yet connected to the modelled quantities.
 
 ## Rattle crate `proof/certhead/` — **proven** with the bootstrapped compiler

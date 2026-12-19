@@ -66,13 +66,13 @@ export default function Overview() {
     <>
       <h1>CertHead</h1>
       <p className="lead">
-        Use an INT8 copy of a language model’s output layer to skip work. Prove in Rattle that every skipped
-        token would have lost to the original CPU scorer.
+Speed up greedy decoding without changing the winning token. Our edge target is <b>LFM3-1.7B</b>.
+          This demo shows the INT8 prototype on smaller models.
       </p>
       <div className="ctl-row">
         <span className="chip ok">C++ prototype: 3 models</span>
         <span className="chip ok">{`${totalMatched}/${totalPositions} decisions matched`}</span>
-        <span className="chip warn">Rattle proof: proposed</span>
+        <span className="chip warn">Running kernel proof: open</span>
         <span className="chip accent">web demo: TS port, runs in your browser</span>
       </div>
 
@@ -82,16 +82,17 @@ export default function Overview() {
           A developer runs a local coding model in CI and compares its output with saved token sequences. They
           want faster runs without having to investigate whether a changed answer came from their code or the
           inference optimization. CertHead would replace just the step that chooses the next token, leaving the
-          transformer and its cache untouched.
+          model body and its cache untouched.
         </p>
         <p className="hint">
-          Start with <b>SmolLM2-135M</b>. Its output head scores 49,152 possible tokens per step. In our
-          experiment the INT8 screen still read every row, but only <b>2.54 rows on average</b> needed rescoring
-          at the original precision.
+<b>Planned for LFM3-1.7B:</b> extend the width limit to 2,048 and test INT6 screening against
+            the BF16 head. <a href="/docs/proposal-04-certhead.md">Roadmap step 6</a> integrates screening
+            directly with the Q6_K head in the official Q4_K_M GGUF. Its baseline is stock llama.cpp
+            on the same file.
         </p>
       </div>
 
-      <h2>How it works</h2>
+      <h2>How the INT8 prototype works</h2>
       <div className="grid2">
         {steps.map((s) => (
           <div className="card" key={s.n}>
@@ -186,11 +187,10 @@ export default function Overview() {
       </div>
 
       <div className="note warn">
-        <b>What this demo is:</b> a TypeScript port of the head with the same certified arithmetic. Everything
-        runs client-side in your browser; nothing is uploaded. Browser JS timings are reference measurements
-        only — the speed table above is the C++ harness. <b>What it is not:</b> the machine-checked Rattle
-        proof is future work, and the surrounding PyTorch model, GPU execution, sampling, training and parity
-        with arbitrary inference engines are outside the claim.
+<b>Scope:</b> the browser runs a TypeScript demo locally. The table reports C++ results, not LFM3
+          benchmarks. The <a href="/docs/rattle-proof-status.md">arithmetic and selection proofs</a> cover
+          parts of the prototype, not the running kernel.
+          Model inference, sampling and parity with other engines are outside the claim.
       </div>
 
       <h2 style={{ marginTop: 22 }}>Ship criteria</h2>
@@ -201,7 +201,8 @@ export default function Overview() {
           </h3>
           <p style={{ margin: 0, color: 'var(--muted)' }}>
             The numerical proof checks without assuming its conclusion, every tested ID matches, and
-            end-to-end throughput improves by at least 5% on both target models.
+            LFM3-1.7B throughput improves by at least 5% end to end within the device’s RAM budget.
+              For GGUF, compare against stock llama.cpp on the same file.
           </p>
         </div>
         <div className="card">
