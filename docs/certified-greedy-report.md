@@ -103,8 +103,9 @@ Contract v2 (`docs/contract.md` §9) keeps every rule of v1 and changes the widt
 proxy dot), and the reduction depth bound to D = m + 5 ≤ 69.
 
 Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transformers 5.27.1.
-Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.json`,
-`gguf-audit-llama.json`, `gguf-greedy.json`, `gguf-screen-llama.json`, `gguf-paired-llama.json`.
+Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `lfm3-int4-replay.json`,
+`gguf-screen.json`, `gguf-audit-llama.json`, `gguf-greedy.json`, `gguf-screen-llama.json`,
+`gguf-paired-llama.json`, `demo-transcript.md`.
 
 - **Fixtures** (`tools/lfm3_extract.py`): FP32 body, 16 prompts × 24 greedy steps = 384
   positions; the reference token at each step is the argmax of `torch.mv` over the FP32
@@ -114,6 +115,15 @@ Result files: `docs/results/lfm3-replay.json`, `lfm3-bench.json`, `gguf-screen.j
   width 2,048, v = 128,000): **384 positions, 0 decision mismatches, 0 bound violations,
   4 seed errors rescued, mean 4.31 rows rescored, 0 fallbacks, worst bound use 12.6%**
   (`cache/lfm3/replay.bits6.json`).
+- **Simulated INT4 body** (`tools/lfm3_int4_body.py`): the same 16 prompts × 24 steps with
+  every body `torch.nn.Linear` weight (153 layers) quantized per-row symmetric to INT4
+  (limit 7) and dequantized — the same simulation as the 4-bit body experiment in the
+  prototype report. **324/384 greedy tokens differ** from the FP32-body baseline (15/16
+  prompts affected), hidden vectors differ by mean relative 1.15 (max 1.71): a changed body
+  changes the head's input. Replaying the INT4-body vectors through the C++ oracle (BF16
+  head, INT6, width 2,048): 0 mismatches, 0 violations, 4 seed errors rescued, mean 5.84
+  rows rescored, 0 fallbacks, worst bound use 11.7% (`docs/results/lfm3-int4-replay.json`).
+  A simulation, not a packed INT4 kernel.
 - **Head-step timing** (`tools/lfm3_bench.py`, C++ oracle, same process, 96 positions × 3
   alternating rounds, audit off): dense BF16 scan **30.0 ms/position**, INT6 screen
   **16.2 ms/position — 1.86×** on this x86-64 box (mean 2.98 rows rescored of 128,000).
