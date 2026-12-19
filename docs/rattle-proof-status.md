@@ -33,7 +33,7 @@ Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
 | **centre rounding** | `proof/math/src/Comp.antt` | `centre_close`: for `center = fl64(proxyDot · fl64(sx · sw))` with `\|proxyDot\|` an integer or 0 and both scales fp32-magnitude or 0, `\|center − sw·sx·proxyDot\| ≤ 1e-12·\|center\|` |
 | **fp64 radius chain** | `proof/math/src/Comp.antt` | `radius_dominates`: the 9-step fp64 chain (`rad0`…`radR`, mirroring `src/certhead/head.ts`) satisfies `bracket·(1 + 2^-35) + 2^-112 ≤ R` |
 | **reference reduction modelled** | `proof/math/src/Ref.antt` | `refTree` = the contract §2 reduction (32 lanes × FMA chains over blocks, `(a+b)+(c+e)`, then 8→4→2→1); `refTree_exact = dot w x`, `refTree_mag = Σ\|w_i x_i\|`, `refTree_depth = d/32 + 5`; `ref_bound`: the FMA reference score satisfies `close (γ_D·Σ\|w_i x_i\| + 2^-112) z (dot w x)` at `D = m+5` |
-| **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain and the runtime γ `gammaR` with `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` discharges the γ rounding, `c12_close` the 1e-12 literal |
+| **certified row bound** | `proof/math/src/Comp.antt` | `row_certified` (conditional on the open model links below): for a row/vector in the contract domain, a runtime γ `gammaR` with `0 ≤ gammaR ≤ 1` and `γ_D ≤ gammaR·(1+2^-50)`, `\|eval (refTree w x m) − center\| ≤ radR gammaR ‖w‖ ‖w−ŵ‖ ‖x‖ ‖ŵ‖ ‖x−x̂‖ center`; `gamma_rounds` and `c12_close` are standalone conditional lemmas (not transfers through the rounded chain) |
 
 `antt check src`: Lib 18, Tree 111, Norm 62, Ref 47, Comp 40 — 278 declarations admitted, 0 rejected, 0 holes.
 
@@ -43,22 +43,28 @@ The AnTT statements are proved; the following links between the model and the ru
 are not machine-checked yet (raised in review of commit `5930668`, all still open):
 
 1. **γ at the contract's D** — `row_boundD`/`ref_bound` now use `gammaD D` with `D = m+5`
-   (not γ₃₇). The runtime γ is the fp64 value `fl64(γ_D)`; `gamma_rounds` proves
-   `γ_D ≤ fl64(γ_D)·(1 + 2^-50)`, and `row_certified` takes the runtime `gammaR` with that
-   relation. `gammaR ≤ 1` is a hypothesis of `row_certified` (dischargeable: γ_D ≈ D·2^-24).
-2. **Rounded fp64 literals vs the exact-rational model** — `Norm.normVal` multiplies by the
-   exact rational slack `1 + 1/10^10` while the JS double `1.0000000001` is slightly above it
-   (the transfer `normVal_JS ≥ normVal_model` needs `fl64(1+1/10^10) ≥ 1+1/10^10`, checked
-   numerically, not proved in AnTT); the bracket uses the exact `1/10^12` while the JS double
-   is below it by ≤ `2^-91` (`c12_close`), a deficit absorbed by the `1 + 2^-35` margin.
+   (not γ₃₇). The runtime γ is the fp64 value `fl64(γ_D)`; `gamma_rounds` is a standalone
+   conditional lemma (`D·u < 1`, `2^-24 ≤ γ_D`) giving `γ_D ≤ fl64(γ_D)·(1 + 2^-50)`;
+   `row_certified` assumes `0 ≤ gammaR ≤ 1` and that relation — it does not discharge them.
+2. **Rounded fp64 literals vs the exact-rational model** — the transfer is **open** for both
+   literals. `Norm.normVal` multiplies by the exact rational slack `1 + 1/10^10` while the JS
+   double `1.0000000001` is slightly above it (transfer needs `fl64(1+1/10^10) ≥ 1+1/10^10`,
+   checked numerically, not proved in AnTT). The bracket in `Comp.antt` multiplies by the
+   exact `1/10^12` while the JS double is below it; `c12_close` only proves the absolute
+   bound `fl64(1e-12) ≥ 1/10^12 − 2^-91` (≈ 4e-16 relative) and is not used by `row_bound` /
+   `row_certified` — a transfer through the rounded chain is not proved.
    `radius_dominates` uses the rounded `slackC = fl64(1+1/10^10)` and `tinyC = fl64(1e-19)`.
 3. **TS double-rounded reference** — the TS scorer (`Math.fround(acc + w*x)`) is
    double-rounded and can differ from the FMA reference (`dense_dot`) by one binary32 ulp at
-   a midpoint, flipping ties. `refTree` models the **FMA** reduction; a TS bound would add a
-   per-step `2^-53` relative term (`≤ D·2^-53·mag`) not covered by `γ = gu/(1−gu)`.
-4. **Domain of W** — `VecOk B2` requires `|w_i| ≤ 2^20` and `w_i = 0` or `|w_i| ≥ 2^-149`.
-   FP16/INT8 reconstructions satisfy it; a BF16 or INT4 reconstruction at peak `2^20` can land
-   slightly above `2^20` and is outside the proved domain (`docs/contract.md` §1).
+   a midpoint, flipping ties. `refTree` models the **FMA** reduction; the TS reduction needs
+   its own proof, but the same `γ_D` suffices: with `u = 2^-24`, `v = 2^-53`,
+   `a = (1+u)(1+v)`, `a(1−u) = (1−u²)(1+v) ≤ 1`, so `a^D(1−D·u) ≤ 1` and `a^D − 1 ≤ γ_D` even
+   with both roundings at every node (tiny tail absorbed separately).
+4. **Domain of W** — `VecOk B2` requires `|w_i| ≤ 2^20` and `w_i = 0` or `|w_i| ≥ 2^-149`
+   (the model's condition on originals, reconstructions and residuals — not the runtime
+   rejection rule, which is `quantizeInto`'s `2^-40` floor for both `W` and `x`). FP16/INT8
+   reconstructions satisfy it; a BF16 weight with INT4 codes (limit 7) at peak `2^20`
+   reconstructs `1048576.046875 > 2^20` and is outside the proved domain (`docs/contract.md` §1).
 5. **Float bridge to the pick** — `proof/certhead/src/lib.rt` consumes `i64` scores and
    upper bounds; the running code compares fp64 values. A comparison-preserving float→int
    bridge, monotonicity of `upper = center + radius` and FP32-score representability in FP64

@@ -8,7 +8,7 @@ check. The C++ harness in `experiments/certhead.cpp` is the oracle, not trusted 
 | | |
 |---|---|
 | Hidden vector `x` | binary32 values, length `d`. Domain: every `|x_i| ≤ 2^20` and (`x_i = 0` or `|x_i| ≥ 2^-40`). NaN / ±Inf rejected. |
-| Head rows `W` | `v × d`, packed FP16 or BF16 bits. Packing exactness is checked, never rounded. The proved domain also requires every decoded weight `|w_i| ≤ 2^20` and (`w_i = 0` or `|w_i| ≥ 2^-149`) — satisfied by the FP16 and INT8 reconstructions; a BF16 or INT4 reconstruction at peak `2^20` can land slightly above `2^20` (e.g. `1048576.046875`) and is outside the proved domain. |
+| Head rows `W` | `v × d`, packed FP16 or BF16 bits. Packing exactness is checked, never rounded. The proved model (`VecOk`) requires every decoded weight `|w_i| ≤ 2^20` and (`w_i = 0` or `|w_i| ≥ 2^-149`); that is a condition on the originals, reconstructions and residuals of the model, not a runtime rejection rule (the runtime input floor is `quantizeInto`'s `|·| ≥ 2^-40`, for both `W` and `x`). FP16 and INT8 reconstructions satisfy it; a BF16 weight with INT4 codes (limit 7) at peak `2^20` reconstructs `1048576.046875 > 2^20` and is outside the proved domain. |
 | Shape | `d % 32 == 0`, `d ≤ 1024`, `v ≥ 1`. |
 
 Out-of-domain input raises `DomainError`; the screened path must not be used (the demo falls
@@ -28,9 +28,12 @@ is exact in binary64, the sum rounds to binary64, the narrowing rounds to binary
 **double-rounded** step, not a single-rounded FMA: when the binary64 sum lands on a binary32
 midpoint the result can differ from `fmaf` by one binary32 ulp, and that can flip a tie in the
 final score. The TS port and the C++ FMA oracle (`dense_dot`) are therefore not bit-identical;
-the machine-checked row bound (`docs/rattle-proof-status.md`) models the FMA reduction. A bound
-for the TS double-rounded reduction needs an extra per-step `2^-53` relative term
-(`≤ D·2^-53·mag`), which the contract's `γ = gu/(1−gu)` does not include.
+the machine-checked row bound (`docs/rattle-proof-status.md`) models the FMA reduction. The TS
+double-rounded reduction needs its own proof, but the same `γ_D` suffices for it: with
+`u = 2^-24`, `v = 2^-53`, `a = (1+u)(1+v)`, one has `a(1−u) = (1−u²)(1+v) ≤ 1` (since `v < u²`),
+so `a^D·(1−D·u) ≤ 1` by Bernoulli and `a^D − 1 ≤ γ_D` even with both roundings at every node
+(the tiny tail is absorbed separately). That bounds the error against the exact dot; it does
+not make the TS scorer bit-identical to the FMA one.
 
 **Winner:** the lowest token ID among maximum `z_i` (strict `>` scan from index 0).
 
