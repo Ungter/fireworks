@@ -8,7 +8,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, max, ◌+◌ as nadd, ◌-◌ as nsub, ◌≤◌ as nle
 from native.Nat use le-max_left, le-max_right, pow-succ'
 from reals.Rational.Rat use inv, nat, neg, abs, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans, //_nonneg, ℚ_algebra
+from reals.Rational.RatLaws use add_comm, add_mono, mul-one, mul_nonneg, mul-inv, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans, //_nonneg, ≤_dec, total, ℚ_algebra
 from RattleFloats.Proofs.Weights use zero-le-one
 from reals.Solver.Linear use lin, decide, of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, ◌&◌, ◌▸◌
 from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs
@@ -20,6 +20,7 @@ from std.List use []
 from RattleFloats.Value use fl, underflow_error, unit_error
 from RattleFloats.Proofs.Rounding use fl_error
 from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
 
 -- |x - y| <= e, as a pair of inequalities
 abbrev pub close : ℚ → ℚ → ℚ → Type 0
@@ -574,7 +575,7 @@ P_pow (suc k) =
 d37_lt_aux : (x : ℚ) → 𝟘 ≤ x → nat 37 * u < 𝟙
 d37_lt_aux = over ℚ_algebra 1 _ λ ρ. simp (reify, fold-// ρ) λ h g. refute (h & g) unfold follows in tt
 
-d37_lt : nat 37 * u < 𝟙
+pub d37_lt : nat 37 * u < 𝟙
 d37_lt = d37_lt_aux 𝟘 (≤_refl ℚ_algebra 𝟘)
 
 d37_half_aux : (x : ℚ) → 𝟘 ≤ x → nat 37 * u * nat 2 ≤ 𝟙
@@ -649,3 +650,6 @@ row_bound37 t hD =
         (tree_error t)
         (≤_trans (bound t) (closed t) ((nat 37 * u) * inv (𝟙 - nat 37 * u) * mag t + 1 // (10 ^ 19))
             (bound_le_closed t) (closed37 t hD))
+
+abbrev pub gamma37 : ℚ
+gamma37 = (nat 37 * u) * inv (𝟙 - nat 37 * u)

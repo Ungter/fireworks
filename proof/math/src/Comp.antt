@@ -1,0 +1,203 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The composition: |eval t - center| <= radius for one row.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌, ◌+◌ as nadd, ◌≤◌ as nle
+from reals.Rational.Rat use nat, abs, neg, inv, ℚ, 𝟘, 𝟙, ◌//◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use
+    add_comm, add_mono, mul-one, mul_nonneg, mul_comm, mul_assoc, nat-add, nat-mul, nat_mono, ≤_trans,
+    //_nonneg, ≤_dec, total, ≤_antisymm, mul-inv, ℚ_algebra
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from reals.Solver.Linear use of_≡, of_<, over, refute, to_≡, ≤_refl, ≤_of_≡, square_nonneg
+from reals.Solver.Order use abs-≤, abs_nonneg, abs-add, mul_cancel, ≤-abs, neg-≤-abs, ≤_of_squares, abs_of_nonneg, mul_mono, mul_mono₂, abs-square, abs-neg
+from reals.Solver.RatSolve use fold-//
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from native.List use length
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+from CertHeadMath use dot, sqsum, cauchy_schwarz_sq
+from CertHeadMath.Tree use ETree, eval, exact, mag, depth, close, row_bound37, gamma37, d37_lt, u
+from CertHeadMath.Norm use slack
+
+-- pointwise difference of two lists
+abbrev pub subv : List ℚ → List ℚ → List ℚ
+subv [] _ = []
+subv (a ∷ a1) (b ∷ b1) = (a - b) ∷ subv a1 b1
+subv _ [] = []
+
+-- dot is additive in the first argument
+dot_sub : (w wq x : List ℚ) → length w ≡ length wq → length w ≡ length x →
+    dot (subv w wq) x ≡ dot w x - dot wq x
+dot_sub [] [] [] h1 h2 = ring (reify atom) (unfold alike in tt)
+dot_sub [] [] (c ∷ c1) h1 h2 = absurd (omega h2)
+dot_sub [] (b ∷ b1) x h1 h2 = absurd (omega h1)
+dot_sub (a ∷ a1) [] x h1 h2 = absurd (omega h1)
+dot_sub (a ∷ a1) (b ∷ b1) [] h1 h2 = absurd (omega h2)
+dot_sub (a ∷ a1) (b ∷ b1) (c ∷ c1) h1 h2 =
+    let ih : dot (subv a1 b1) c1 ≡ dot a1 c1 - dot b1 c1 = dot_sub a1 b1 c1 (omega h1) (omega h2) in
+    ap (λ z. (a - b) * c + z) ih ∙ ring (reify atom) (unfold alike in tt)
+
+sqsum_nonneg : (xs : List ℚ) → 𝟘 ≤ sqsum xs
+sqsum_nonneg [] = ≤_refl ℚ_algebra 𝟘
+sqsum_nonneg (x ∷ x1) =
+    let ih : 𝟘 ≤ sqsum x1 = sqsum_nonneg x1 in
+    lin (square_nonneg ℚ_algebra x & ih) (reify atom) unfold follows in tt
+
+-- |dot a b| <= A * B from the squared norm bounds
+abs_dot_le : (a b : List ℚ) (A B : ℚ) → length a ≡ length b → 𝟘 ≤ A → 𝟘 ≤ B →
+    sqsum a ≤ A * A → sqsum b ≤ B * B → abs (dot a b) ≤ A * B
+abs_dot_le a b A B same hA hB ha hb =
+    let cs : dot a b * dot a b ≤ sqsum a * sqsum b = cauchy_schwarz_sq a b same in
+    let s1 : sqsum a * sqsum b ≤ A * A * (B * B) = mul_mono₂ ℚ_algebra (sqsum a) (A * A) (sqsum b) (B * B) (sqsum_nonneg a) (sqsum_nonneg b) ha hb in
+    let s2 : dot a b * dot a b ≤ (A * B) * (A * B) =
+        ≤_trans (dot a b * dot a b) (sqsum a * sqsum b) ((A * B) * (A * B)) cs
+            (≤_trans (sqsum a * sqsum b) (A * A * (B * B)) ((A * B) * (A * B)) s1
+                (lin (≤_refl ℚ_algebra ((A * B) * (A * B))) (reify atom) unfold follows in tt)) in
+    let abs2 : abs (dot a b) * abs (dot a b) ≡ dot a b * dot a b = abs-square ℚ_algebra (dot a b) in
+    let s3 : abs (dot a b) * abs (dot a b) ≤ (A * B) * (A * B) = subst (λ z. z ≤ (A * B) * (A * B)) (sym abs2) s2 in
+    ≤_of_squares ℚ_algebra (abs (dot a b)) (A * B) (mul_nonneg A B hA hB) s3
+
+-- dot is additive in the second argument
+dot_sub2 : (a b c : List ℚ) → length a ≡ length b → length b ≡ length c →
+    dot a (subv b c) ≡ dot a b - dot a c
+dot_sub2 [] [] [] h1 h2 = ring (reify atom) (unfold alike in tt)
+dot_sub2 [] [] (c ∷ c1) h1 h2 = absurd (omega h2)
+dot_sub2 [] (b ∷ b1) c h1 h2 = absurd (omega h1)
+dot_sub2 (a ∷ a1) [] c h1 h2 = absurd (omega h1)
+dot_sub2 (a ∷ a1) (b ∷ b1) [] h1 h2 = absurd (omega h2)
+dot_sub2 (a ∷ a1) (b ∷ b1) (c ∷ c1) h1 h2 =
+    let ih : dot a1 (subv b1 c1) ≡ dot a1 b1 - dot a1 c1 = dot_sub2 a1 b1 c1 (omega h1) (omega h2) in
+    ap (λ z. a * (b - c) + z) ih ∙ ring (reify atom) (unfold alike in tt)
+
+-- subv keeps the length
+len_subv : (w wq : List ℚ) → length w ≡ length wq → length (subv w wq) ≡ length w
+len_subv [] [] h = refl
+len_subv [] (b ∷ b1) h = absurd (omega h)
+len_subv (a ∷ a1) [] h = absurd (omega h)
+len_subv (a ∷ a1) (b ∷ b1) h = ap suc (len_subv a1 b1 (omega h))
+
+abs_tri : (x y z : ℚ) → abs (x - z) ≤ abs (x - y) + abs (y - z)
+abs_tri x y z =
+    abs-≤ ℚ_algebra (x - z) (abs (x - y) + abs (y - z))
+        (lin (≤-abs ℚ_algebra (x - y) & ≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
+        (lin (neg-≤-abs ℚ_algebra (x - y) & neg-≤-abs ℚ_algebra (y - z)) (reify atom) unfold follows in tt)
+
+-- |x - y| <= e from a close
+abs_of_close : (e x y : ℚ) → close e x y → abs (x - y) ≤ e
+abs_of_close e x y h =
+    abs-≤ ℚ_algebra (x - y) e
+        (lin (h.0) (reify atom) unfold follows in tt)
+        (lin (h.1) (reify atom) unfold follows in tt)
+
+gamma37_nonneg : 𝟘 ≤ gamma37
+gamma37_nonneg =
+    let hpos : 𝟘 < 𝟙 - nat 37 * u = lin (d37_lt) (reify atom) unfold follows in tt in
+    let hnn : 𝟘 ≤ 𝟙 - nat 37 * u = lin (hpos) (reify atom) unfold follows in tt in
+    let u_nn : 𝟘 ≤ u = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    elim (≤_dec 𝟘 (inv (𝟙 - nat 37 * u))) [
+    | inl le ↦ lin (le & //_nonneg 37 1 & u_nn) (reify atom) unfold follows in tt
+    | inr lt ↦
+        let invle : inv (𝟙 - nat 37 * u) ≤ 𝟘 = total 𝟘 (inv (𝟙 - nat 37 * u)) lt in
+        let gap : 𝟘 ≤ 𝟘 - inv (𝟙 - nat 37 * u) = lin (invle) (reify atom) unfold follows in tt in
+        let prod : 𝟘 ≤ (𝟙 - nat 37 * u) * (𝟘 - inv (𝟙 - nat 37 * u)) = mul_nonneg _ _ hnn gap in
+        let hne : ¬ (𝟙 - nat 37 * u ≡ 𝟘) = λ e. subst (λ z. 𝟘 < z) e hpos (≤_refl ℚ_algebra 𝟘) in
+        let mi : (𝟙 - nat 37 * u) * inv (𝟙 - nat 37 * u) ≡ 𝟙 = mul-inv (𝟙 - nat 37 * u) hne in
+        lin (mi & prod & ≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt ]
+
+-- the one-row bound: |eval t - center| <= radius
+pub row_bound :
+    (t : ETree) (w x wq xq : List ℚ) (orig_w err_w approx_w orig_x err_x center R : ℚ)
+    → nle (depth t) 37
+    → length w ≡ length x → length w ≡ length wq → length w ≡ length xq
+    → exact t ≡ dot w x
+    → mag t ≤ orig_w * orig_x
+    → 𝟘 ≤ orig_w → 𝟘 ≤ err_w → 𝟘 ≤ approx_w → 𝟘 ≤ orig_x → 𝟘 ≤ err_x
+    → sqsum w ≤ orig_w * orig_w
+    → sqsum (subv w wq) ≤ err_w * err_w
+    → sqsum wq ≤ approx_w * approx_w
+    → sqsum x ≤ orig_x * orig_x
+    → sqsum (subv x xq) ≤ err_x * err_x
+    → abs (center - dot wq xq) ≤ 1 // (10 ^ 12) * abs center
+    → ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19) ≤ R
+    → abs (eval t - center) ≤ R
+row_bound t w x wq xq orig_w err_w approx_w orig_x err_x center R
+    hdepth hwx hww hwq hdot hmag how hew haw hox hex hsw hswq hswq' hx hxq hcenter hR =
+    let terr : abs (eval t - exact t) ≤ gamma37 * mag t + 1 // (10 ^ 19) =
+        abs_of_close (gamma37 * mag t + 1 // (10 ^ 19)) (eval t) (exact t) (row_bound37 t hdepth) in
+    let p1 : abs (eval t - exact t) ≤ gamma37 * orig_w * orig_x + 1 // (10 ^ 19) =
+        lin (terr & (gamma37_nonneg ✕ hmag)) (reify atom) unfold follows in tt in
+    let len_ww : length (subv w wq) ≡ length w = len_subv w wq hww in
+    let len_wwx : length (subv w wq) ≡ length x = len_ww ∙ hwx in
+    let p2 : abs (dot w x - dot wq x) ≤ err_w * orig_x =
+        let e : abs (dot w x - dot wq x) ≡ abs (dot (subv w wq) x) = ap abs (sym (dot_sub w wq x hww hwx)) in
+        subst (λ z. z ≤ err_w * orig_x) (sym e) (abs_dot_le (subv w wq) x err_w orig_x len_wwx hew hox hswq hx) in
+    let hwqx : length wq ≡ length x = sym hww ∙ hwx in
+    let hxxq : length x ≡ length xq = sym hwx ∙ hwq in
+    let len_xxq : length (subv x xq) ≡ length x = len_subv x xq hxxq in
+    let p3 : abs (dot wq x - dot wq xq) ≤ approx_w * err_x =
+        let e : abs (dot wq x - dot wq xq) ≡ abs (dot wq (subv x xq)) = ap abs (sym (dot_sub2 wq x xq hwqx hxxq)) in
+        subst (λ z. z ≤ approx_w * err_x) (sym e)
+            (abs_dot_le wq (subv x xq) approx_w err_x (hwqx ∙ sym len_xxq) haw hex hswq' hxq) in
+    let p4 : abs (dot wq xq - center) ≤ 1 // (10 ^ 12) * abs center =
+        let e : dot wq xq - center ≡ neg (center - dot wq xq) = ring (reify atom) (unfold alike in tt) in
+        let e2 : abs (dot wq xq - center) ≡ abs (center - dot wq xq) = ap abs e ∙ abs-neg ℚ_algebra (center - dot wq xq) in
+        subst (λ z. z ≤ 1 // (10 ^ 12) * abs center) (sym e2) hcenter in
+    let t1 : abs (eval t - center) ≤ abs (eval t - exact t) + abs (exact t - center) =
+        abs_tri (eval t) (exact t) center in
+    let t2 : abs (exact t - center) ≤ abs (exact t - dot wq xq) + abs (dot wq xq - center) =
+        abs_tri (exact t) (dot wq xq) center in
+    let t3 : abs (exact t - dot wq xq) ≤ abs (exact t - dot w x) + abs (dot w x - dot wq xq) =
+        abs_tri (exact t) (dot w x) (dot wq xq) in
+    let t4 : abs (dot w x - dot wq xq) ≤ abs (dot w x - dot wq x) + abs (dot wq x - dot wq xq) =
+        abs_tri (dot w x) (dot wq x) (dot wq xq) in
+    let z1 : exact t - dot w x ≡ 𝟘 = ap (λ z. z - dot w x) hdot ∙ ring (reify atom) (unfold alike in tt) in
+    let az1 : abs (exact t - dot w x) ≡ 𝟘 = ap abs z1 ∙ abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘) in
+    let t3' : abs (exact t - dot wq xq) ≤ abs (dot w x - dot wq xq) =
+        let a : abs (exact t - dot wq xq) ≤ 𝟘 + abs (dot w x - dot wq xq) =
+            subst (λ z. abs (exact t - dot wq xq) ≤ z + abs (dot w x - dot wq xq)) az1 t3 in
+        subst (λ z. abs (exact t - dot wq xq) ≤ z) (ring (reify atom) (unfold alike in tt)) a in
+    let s1 : abs (eval t - center) ≤ abs (eval t - exact t) + abs (exact t - dot wq xq) + abs (dot wq xq - center) =
+        lin (t1 & t2) (reify atom) unfold follows in tt in
+    let s2 : abs (eval t - center) ≤ abs (eval t - exact t) + abs (dot w x - dot wq xq) + abs (dot wq xq - center) =
+        lin (s1 & t3') (reify atom) unfold follows in tt in
+    let s3 : abs (eval t - center) ≤
+            abs (eval t - exact t) + abs (dot w x - dot wq x) + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
+        lin (s2 & t4) (reify atom) unfold follows in tt in
+    let q1 : abs (eval t - center) ≤
+            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + abs (dot w x - dot wq x)
+            + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
+        lin (s3 & p1) (reify atom) unfold follows in tt in
+    let q2 : abs (eval t - center) ≤
+            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + err_w * orig_x
+            + abs (dot wq x - dot wq xq) + abs (dot wq xq - center) =
+        lin (q1 & p2) (reify atom) unfold follows in tt in
+    let q3 : abs (eval t - center) ≤
+            gamma37 * orig_w * orig_x + 1 // (10 ^ 19) + err_w * orig_x
+            + approx_w * err_x + abs (dot wq xq - center) =
+        lin (q2 & p3) (reify atom) unfold follows in tt in
+    let total : abs (eval t - center) ≤
+            ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19) =
+        lin (q3 & p4) (reify atom) unfold follows in tt in
+    let g1 : 𝟘 ≤ gamma37 * orig_w = mul_nonneg _ _ gamma37_nonneg how in
+    let g2 : 𝟘 ≤ gamma37 * orig_w + err_w = lin (g1 & hew) (reify atom) unfold follows in tt in
+    let g3 : 𝟘 ≤ (gamma37 * orig_w + err_w) * orig_x = mul_nonneg _ _ g2 hox in
+    let g4 : 𝟘 ≤ approx_w * err_x = mul_nonneg _ _ haw hex in
+    let g5 : 𝟘 ≤ abs center * (1 // (10 ^ 12)) =
+        mul_nonneg _ _ (abs_nonneg ℚ_algebra center) (lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt) in
+    let X_nn : 𝟘 ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) =
+        lin (g3 & g4 & g5) (reify atom) unfold follows in tt in
+    let slack_ge1 : 𝟙 ≤ slack = lin (≤_refl ℚ_algebra 𝟘) (reify atom) unfold follows in tt in
+    let sgap : 𝟘 ≤ slack - 𝟙 = lin (slack_ge1) (reify atom) unfold follows in tt in
+    let grow : ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19)
+            ≤ ((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19) =
+        lin ((X_nn ✕ sgap) & X_nn & slack_ge1) (reify atom) unfold follows in tt in
+    ≤_trans (abs (eval t - center))
+        (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19))
+        R (≤_trans (abs (eval t - center))
+            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) + 1 // (10 ^ 19))
+            (((gamma37 * orig_w + err_w) * orig_x + approx_w * err_x + abs center * (1 // (10 ^ 12))) * slack + 1 // (10 ^ 19))
+            total grow) hR
+
+
