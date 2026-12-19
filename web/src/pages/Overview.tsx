@@ -85,10 +85,11 @@ Speed up greedy decoding without changing the winning token. Our edge target is 
           model body and its cache untouched.
         </p>
         <p className="hint">
-<b>Planned for LFM3-1.7B:</b> extend the width limit to 2,048 and test INT6 screening against
-            the BF16 head. <a href="/docs/proposal-04-certhead.md">Roadmap step 6</a> integrates screening
-            directly with the Q6_K head in the official Q4_K_M GGUF. Its baseline is stock llama.cpp
-            on the same file.
+<b>LFM3-1.7B baseline (contract v2):</b> width 2,048, INT6 proxy, depth D ≤ 69 — 384 positions
+            replayed through the C++ oracle with 0 decision errors and 0 bound violations (4 seed errors
+            rescued, mean 4.31 rows rescored). The tied Q6_K head of the official Q4_K_M GGUF was screened
+            against llama.cpp’s Q6_K×Q8_K kernel on the same vectors: 0 violations, 0 mismatches
+            (measured, not yet proved — see <a href="/docs/certified-greedy-report.md">the report</a>).
         </p>
       </div>
 
@@ -187,9 +188,10 @@ Speed up greedy decoding without changing the winning token. Our edge target is 
       </div>
 
       <div className="note warn">
-<b>Scope:</b> the browser runs a TypeScript demo locally. The table reports C++ results, not LFM3
-          benchmarks. The <a href="/docs/rattle-proof-status.md">arithmetic and selection proofs</a> cover
-          parts of the prototype, not the running kernel.
+<b>Scope:</b> the browser runs a TypeScript demo locally. The table reports C++ results; the LFM3
+          numbers are measurements on saved vectors, not proved kernel bounds. The
+          <a href="/docs/rattle-proof-status.md"> arithmetic and selection proofs</a> cover the contract
+          arithmetic (now at width 2,048 and D ≤ 69), not the running kernel.
           Model inference, sampling and parity with other engines are outside the claim.
       </div>
 

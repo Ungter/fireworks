@@ -126,8 +126,11 @@ Runtime: WSL2 Ubuntu 24.04, i7-13700K (24 threads), torch 2.16.0+cpu, transforme
   has **0 bound violations against the llama.cpp kernel score, 0 decision mismatches**
   (8 seed errors rescued, mean 4.35 rows rescored, 0 fallbacks, worst bound use 13.5%;
   `cache/gguf/screen.json`). Stock llama.cpp greedy decoding of the same 16 prompts
-  (`tools/llama_greedy.cpp`, `tools/gguf_reference.py`) gives the Q4_K_M token IDs in
-  `cache/gguf/greedy.json`. The row bound proved in `proof/math` is for the contract FP32
+  (`tools/llama_greedy.cpp`, `tools/gguf_reference.py`, pinned checkout `e922afc6`) gives
+  the Q4_K_M token IDs in `cache/gguf/greedy.json`: prompt tokenization is identical to the
+  HF tokenizer on all 16 prompts, and the Q4_K_M body's greedy tokens differ from the
+  BF16-body tokens at 261/384 positions (a different body, so a different trajectory —
+  not a screening error). The row bound proved in `proof/math` is for the contract FP32
   reference scorer; the Q6_K/Q8_K kernel bounds (activation quantization Q8_K, Q6_K
   dequantization, block scales, 8-lane fp32 accumulation) are measured here, not proved.
 
